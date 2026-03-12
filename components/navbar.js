@@ -48,6 +48,12 @@ export default function Navbar() {
       <div className="flex items-center gap-3">
         {user ? (
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => useUIStore.getState().setGalleryOpen(true)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold text-slate-500 hover:text-indigo-600 hover:bg-slate-50 transition-all flex items-center gap-2"
+            >
+              Gallery
+            </button>
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-100">
               {user.photoURL ? (
                 <img src={user.photoURL} alt="" className="w-6 h-6 rounded-full" />

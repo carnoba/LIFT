@@ -21,16 +21,17 @@ export default function ParticleCanvas() {
     window.addEventListener("resize", resize);
 
     // Create particles
-    const NUM = 40;
+    const NUM = 120;
     const particles = [];
     for (let i = 0; i < NUM; i++) {
       particles.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 0.3,
-        vy: (Math.random() - 0.5) * 0.3,
-        r: Math.random() * 2 + 1,
-        opacity: Math.random() * 0.3 + 0.1,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: (Math.random() - 0.5) * 1.5,
+        r: Math.random() * 1.5 + 0.5,
+        opacity: Math.random() * 0.4 + 0.2,
+        color: Math.random() > 0.8 ? "#ccff00" : "#6366f1", // Mix of Neon Lime and Indigo
       });
     }
     particlesRef.current = particles;
@@ -46,49 +47,58 @@ export default function ParticleCanvas() {
       const my = mouseRef.current.y;
 
       for (const p of particles) {
-        // Mouse attraction
+        // Mouse influence
         const dx = mx - p.x;
         const dy = my - p.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 200 && dist > 0) {
-          const force = (200 - dist) / 200 * 0.015;
-          p.vx += dx / dist * force;
-          p.vy += dy / dist * force;
+        
+        if (dist < 250) {
+          const force = (250 - dist) / 250;
+          // Slight repulsion when very close, otherwise attraction
+          if (dist < 50) {
+             p.vx -= dx / dist * 0.5;
+             p.vy -= dy / dist * 0.5;
+          } else {
+             p.vx += dx / dist * force * 0.08;
+             p.vy += dy / dist * force * 0.08;
+          }
         }
 
-        // Friction
-        p.vx *= 0.99;
-        p.vy *= 0.99;
+        // Friction/Damping
+        p.vx *= 0.98;
+        p.vy *= 0.98;
 
         // Move
         p.x += p.vx;
         p.y += p.vy;
 
-        // Wrap
+        // Wrap around bounds
         if (p.x < 0) p.x = canvas.width;
         if (p.x > canvas.width) p.x = 0;
         if (p.y < 0) p.y = canvas.height;
         if (p.y > canvas.height) p.y = 0;
 
-        // Draw
+        // Draw particle
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(99, 102, 241, ${p.opacity})`;
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.opacity;
         ctx.fill();
+        ctx.globalAlpha = 1.0;
       }
 
-      // Lines between nearby particles
+      // Lines between nearby particles for neural network look
       for (let i = 0; i < particles.length; i++) {
         for (let j = i + 1; j < particles.length; j++) {
           const dx = particles[i].x - particles[j].x;
           const dy = particles[i].y - particles[j].y;
           const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 120) {
+          if (dist < 100) {
             ctx.beginPath();
             ctx.moveTo(particles[i].x, particles[i].y);
             ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(99, 102, 241, ${0.06 * (1 - dist / 120)})`;
-            ctx.lineWidth = 0.5;
+            ctx.strokeStyle = `rgba(99, 102, 241, ${0.15 * (1 - dist / 100)})`;
+            ctx.lineWidth = 0.4;
             ctx.stroke();
           }
         }

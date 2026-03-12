@@ -5,7 +5,7 @@ import { FADE_DOWN_ANIMATION_VARIANTS } from "@/lib/constants";
 import { useUIStore, useSessionStore } from "@/lib/store";
 import { auth, googleProvider } from "@/lib/firebase";
 import { signInWithPopup } from "firebase/auth";
-import { Upload, Sparkles, ArrowRight } from "lucide-react";
+import { Upload, Sparkles, ArrowRight, Calendar } from "lucide-react";
 
 export default function Hero() {
   const setUploadOpen = useUIStore((s) => s.setUploadModalOpen);
@@ -71,18 +71,30 @@ export default function Hero() {
 
       {/* CTA */}
       <motion.div variants={FADE_DOWN_ANIMATION_VARIANTS} className="mt-10 flex flex-col items-center gap-4">
-        <button
-          onClick={handleCTA}
-          className="group relative flex items-center gap-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white px-8 py-4 rounded-2xl font-semibold text-sm transition-all hover:shadow-2xl hover:shadow-indigo-200/50 hover:scale-[1.02] active:scale-[0.98] overflow-hidden"
-        >
-          <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-violet-700 opacity-0 group-hover:opacity-100 transition-opacity" />
-          <Upload className="w-4 h-4 relative z-10" />
-          <span className="relative z-10">Start Your Analysis</span>
-          <ArrowRight className="w-4 h-4 relative z-10 group-hover:translate-x-0.5 transition-transform" />
-        </button>
+        <div className="flex flex-col sm:flex-row gap-4 items-center justify-center">
+          <button
+            onClick={handleCTA}
+            className="group relative flex items-center gap-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white px-8 py-4 rounded-2xl font-semibold text-sm transition-all hover:shadow-2xl hover:shadow-indigo-200/50 hover:scale-[1.02] active:scale-[0.98] overflow-hidden"
+          >
+            <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-violet-700 opacity-0 group-hover:opacity-100 transition-opacity" />
+            <Upload className="w-4 h-4 relative z-10" />
+            <span className="relative z-10">Start Your Analysis</span>
+            <ArrowRight className="w-4 h-4 relative z-10 group-hover:translate-x-0.5 transition-transform" />
+          </button>
+
+          {user && (
+            <button
+              onClick={() => useUIStore.getState().setGalleryOpen(true)}
+              className="group flex items-center gap-2 px-8 py-4 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
+            >
+              <Calendar className="w-4 h-4 text-indigo-500" />
+              My Gallery
+            </button>
+          )}
+        </div>
 
         <p className="text-xs font-medium text-slate-300 tracking-wide">
-          Free · No credit card required
+          Free · Professional Local Analysis
         </p>
       </motion.div>
 

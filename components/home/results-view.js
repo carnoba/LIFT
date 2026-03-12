@@ -6,7 +6,11 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { STAGGER_CHILDREN_VARIANTS, FADE_UP_ANIMATION_VARIANTS } from "@/lib/constants";
-import { RefreshCcw, Zap, Target, TrendingUp } from "lucide-react";
+import { RefreshCcw, Zap, Target, TrendingUp, Share2, X as CloseIcon } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+
+const ShareCard = dynamic(() => import("./share-card"), { ssr: false });
 
 function ScoreRadar({ data }) {
   const d = [
@@ -72,14 +76,15 @@ function MetricCard({ label, score, feedback, icon: Icon }) {
 }
 
 export default function ResultsView({ result, image, onReset }) {
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const avgScore = result
     ? Math.round(
         ((result.jawline?.score || 0) +
           (result.skin?.score || 0) +
           (result.eyes?.score || 0) +
           (result.symmetry?.score || 0)) /
-          4
-      )
+          4 * 10
+      ) / 10
     : 0;
 
   return (
@@ -89,64 +94,102 @@ export default function ResultsView({ result, image, onReset }) {
       animate="show"
       variants={STAGGER_CHILDREN_VARIANTS}
     >
-      {/* Reset button */}
-      <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="flex justify-center mb-8">
+      {/* Action buttons */}
+      <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="flex justify-center items-center gap-4 mb-10">
         <button
           onClick={onReset}
-          className="flex items-center gap-2 px-5 py-2 rounded-full border border-slate-200 bg-white text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-all shadow-sm"
+          className="flex items-center gap-2 px-6 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-bold text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-all shadow-sm hover:shadow-md active:scale-95"
         >
-          <RefreshCcw className="w-3.5 h-3.5" />
+          <RefreshCcw className="w-4 h-4" />
           New Analysis
+        </button>
+        <button
+          onClick={() => setShareModalOpen(true)}
+          className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 transition-all shadow-xl shadow-slate-200 hover:shadow-2xl hover:-translate-y-0.5 active:scale-95"
+        >
+          <Share2 className="w-4 h-4" />
+          Share Result
         </button>
       </motion.div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-        {/* Left Column */}
-        <div className="space-y-6">
-          {/* Photo */}
+      {/* Share Modal */}
+      {shareModalOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-md"
+            onClick={() => setShareModalOpen(false)}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="relative z-10 w-full max-w-lg bg-white rounded-[48px] p-10 shadow-2xl overflow-hidden"
+          >
+            <button 
+              onClick={() => setShareModalOpen(false)}
+              className="absolute top-8 right-8 w-10 h-10 bg-slate-50 rounded-full flex items-center justify-center hover:bg-slate-100 transition-colors"
+            >
+              <CloseIcon className="w-5 h-5 text-slate-400" />
+            </button>
+            <div className="flex flex-col items-center">
+              <h2 className="text-2xl font-display text-slate-900 mb-2">Share Your Result</h2>
+              <p className="text-sm text-slate-500 mb-10 font-medium">Download your personalized evolution card</p>
+              
+              <ShareCard result={result} image={image} />
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      <div className="flex flex-col items-center gap-10 w-full max-w-2xl mx-auto">
+        {/* Top Section: Photo & Aesthetic Profile */}
+        <div className="w-full space-y-6">
           <motion.div
             variants={FADE_UP_ANIMATION_VARIANTS}
-            className="relative rounded-3xl overflow-hidden border border-slate-100 shadow-xl bg-white"
+            className="relative rounded-[40px] overflow-hidden border border-slate-100 shadow-2xl bg-white"
           >
             <img
               src={image}
               alt="Your photo"
-              className="w-full aspect-square object-cover"
+              className="w-full aspect-[4/5] object-cover"
             />
           </motion.div>
 
-          {/* Aesthetic Match */}
+          {/* Aesthetic Match Badge */}
           <motion.div
             variants={FADE_UP_ANIMATION_VARIANTS}
-            className="bg-gradient-to-r from-indigo-500 to-violet-600 p-6 rounded-2xl text-center shadow-lg shadow-indigo-200/30"
+            className="bg-indigo-600 p-8 rounded-[32px] text-center shadow-xl shadow-indigo-200/50"
           >
-            <span className="text-xs font-semibold uppercase tracking-wider text-white/60">
-              Aesthetic Profile
+            <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-200">
+              Aesthetic Match
             </span>
-            <p className="font-display text-2xl text-white mt-2 leading-tight">
+            <p className="font-display text-3xl text-white mt-2 leading-tight font-black italic">
               {result.aesthetic_match || "—"}
             </p>
           </motion.div>
         </div>
 
-        {/* Right Column */}
-        <div className="space-y-6">
-          {/* Overall Score */}
+        {/* Results Section */}
+        <div className="w-full space-y-10">
+          {/* Overall Score Card */}
           <motion.div
             variants={FADE_UP_ANIMATION_VARIANTS}
-            className="bg-white p-8 rounded-3xl border border-slate-100 shadow-lg text-center"
+            className="bg-white p-10 rounded-[40px] border border-slate-100 shadow-xl text-center relative overflow-hidden"
           >
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Overall Score
+            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 rounded-full blur-3xl -mr-16 -mt-16 opacity-50" />
+            
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">
+              Overall Evolution Score
             </span>
-            <p className="text-7xl font-display text-slate-900 leading-none my-4">
+            <p className="text-8xl font-display text-slate-900 leading-none my-6 font-black italic tracking-tighter">
               {avgScore}
-              <span className="text-xl font-normal text-slate-200">/10</span>
+              <span className="text-xl font-normal text-slate-200 not-italic ml-2">/10</span>
             </p>
-            <p className="text-sm font-medium text-slate-500">
+            <p className="text-base font-bold text-indigo-500 uppercase tracking-widest">
               {result.overall_aura || "—"}
             </p>
-            <div className="mt-6 -mx-2">
+            <div className="mt-8">
               <ScoreRadar data={result} />
             </div>
           </motion.div>
@@ -159,17 +202,17 @@ export default function ResultsView({ result, image, onReset }) {
             <MetricCard label="Symmetry" score={result.symmetry?.score} feedback={result.symmetry?.feedback} icon={TrendingUp} />
           </div>
 
-          {/* Evolution Roadmap */}
+          {/* 30-Day Protocol */}
           <motion.div
             variants={FADE_UP_ANIMATION_VARIANTS}
-            className="bg-slate-900 text-white p-7 rounded-3xl shadow-xl relative overflow-hidden"
+            className="bg-slate-900 text-white p-10 rounded-[40px] shadow-2xl relative overflow-hidden border border-white/5"
           >
-            <div className="absolute top-0 right-0 w-40 h-40 bg-indigo-500/10 rounded-full blur-[60px]" />
-            <h3 className="text-lg font-display mb-6 flex items-center gap-2 relative z-10">
-              <div className="w-1 h-5 bg-indigo-400 rounded-full" />
+            <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-[100px]" />
+            <h3 className="text-xl font-display mb-10 flex items-center gap-3 relative z-10 font-black italic uppercase tracking-tight">
+              <div className="w-2 h-6 bg-[#ccff00] rounded-full" />
               30-Day Evolution Plan
             </h3>
-            <div className="space-y-4 relative z-10">
+            <div className="space-y-6 relative z-10">
               {result.one_month_plan?.map((p, i) => {
                 const parts = p.split(": ");
                 const title = parts[0] || p;
@@ -177,17 +220,22 @@ export default function ResultsView({ result, image, onReset }) {
                 return (
                   <div
                     key={i}
-                    className="flex gap-3 items-start p-3 rounded-xl bg-white/5 hover:bg-white/10 transition-colors"
+                    className="flex gap-5 items-start p-6 rounded-[24px] bg-white/5 border border-white/5 hover:bg-white/10 transition-all group"
                   >
-                    <span className="text-xs font-bold py-1 px-2 rounded-lg bg-indigo-500/20 text-indigo-300 uppercase shrink-0">
+                    <span className="text-[10px] font-black py-2 px-3 rounded-xl bg-[#ccff00] text-black uppercase shrink-0 italic">
                       W{i + 1}
                     </span>
-                    <div>
-                      <p className="text-sm font-semibold">{title}</p>
+                    <div className="space-y-2">
+                      <p className="text-md font-bold text-white group-hover:text-[#ccff00] transition-colors uppercase tracking-tight">{title}</p>
                       {desc && (
-                        <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                          {desc}
-                        </p>
+                        <div className="text-sm text-slate-400 leading-relaxed font-medium space-y-1 pr-4">
+                          {desc.split('\n').map((line, li) => (
+                            <p key={li} className="flex items-start gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-white/20 mt-1.5 shrink-0" />
+                              {line.trim()}
+                            </p>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -196,24 +244,24 @@ export default function ResultsView({ result, image, onReset }) {
             </div>
           </motion.div>
 
-          {/* Hacks */}
+          {/* Actionable Hacks */}
           <motion.div
             variants={FADE_UP_ANIMATION_VARIANTS}
-            className="bg-white p-7 rounded-3xl border border-slate-100 shadow-md"
+            className="bg-white p-10 rounded-[40px] border border-slate-100 shadow-xl"
           >
-            <h3 className="font-display text-lg mb-5 text-slate-900">
+            <h3 className="font-display text-xl mb-8 text-slate-900 font-bold uppercase tracking-tight italic">
               Actionable Insights
             </h3>
-            <div className="space-y-3">
+            <div className="space-y-4">
               {result.top_hacks?.map((h, i) => (
                 <div
                   key={i}
-                  className="flex gap-3 p-4 rounded-xl bg-slate-50/80 border border-slate-100 hover:bg-indigo-50/30 transition-colors"
+                  className="flex items-center gap-4 p-5 rounded-[24px] bg-slate-50 border border-slate-100 hover:border-indigo-200 transition-all hover:translate-x-1"
                 >
-                  <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                  <span className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-xs font-black shrink-0 italic">
                     {i + 1}
                   </span>
-                  <p className="text-sm text-slate-600 font-medium leading-relaxed">
+                  <p className="text-sm text-slate-600 font-bold leading-relaxed">
                     {h}
                   </p>
                 </div>
