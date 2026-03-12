@@ -3,8 +3,7 @@
 import { useState, useEffect } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp, collection, addDoc, query, where, orderBy, getDocs, deleteDoc } from "firebase/firestore";
-import { ref, uploadString, getDownloadURL } from "firebase/storage";
-import { auth, db, storage } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { useSessionStore, useUIStore } from "@/lib/store";
 import { motion } from "framer-motion";
 
@@ -82,12 +81,38 @@ export default function Home() {
     }
   }
 
-  const handleDeleteScan = async (id) => {
+  const handleDeleteScan = async (scan) => {
     try {
-      await deleteDoc(doc(db, "scans", id));
-      setScans(prev => prev.filter(s => s.id !== id));
+      console.log("Deleting scan:", scan.slug || scan.id);
+      
+      // 1. Delete from Firestore if it has an ID
+      if (scan.id) {
+        await deleteDoc(doc(db, "scans", scan.id));
+      }
+      
+      // 2. Delete from LocalStorage (Sync with local state)
+      const uid = user?.uid || 'guest';
+      const storageKey = `l1ft_scans_${uid}`;
+      const localScans = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      
+      // Filter by slug (if exists) or ID or timestamp as fallback
+      const filtered = localScans.filter(ls => {
+        if (scan.slug && ls.slug) return ls.slug !== scan.slug;
+        if (scan.id && ls.id) return ls.id !== scan.id;
+        return ls.timestamp !== scan.timestamp;
+      });
+      
+      localStorage.setItem(storageKey, JSON.stringify(filtered));
+      
+      // 3. Update UI state
+      setScans(prev => prev.filter(s => {
+        if (scan.slug && s.slug) return s.slug !== scan.slug;
+        return s.timestamp !== scan.timestamp;
+      }));
+      
     } catch (e) {
-      console.error(e);
+      console.error("Delete error:", e);
+      alert("Could not delete scan. Check console for details.");
     }
   };
 
@@ -171,23 +196,35 @@ export default function Home() {
       localStorage.setItem(`l1ft_scans_${user?.uid || 'guest'}`, JSON.stringify([newScan, ...currentLocal]));
       setScans(prev => [newScan, ...prev]);
 
-      // 4. Background Sync to Firebase
+      // 4. Background Sync to Firestore (Base64 Save)
       if (user) {
+        setSaving(true);
         (async () => {
           try {
-            const storagePath = `scans/${user.uid}/${timestamp}.jpg`;
-            const storageRef = ref(storage, storagePath);
-            await uploadString(storageRef, compressedData, "data_url");
-            const downloadUrl = await getDownloadURL(storageRef);
-
+            console.log("Saving to Firestore with Base64 payload...");
+            
+            // The scan object already contains the compressed Base64 in 'image'
             await addDoc(collection(db, "scans"), {
               ...newScan,
-              image: downloadUrl,
               timestamp: serverTimestamp()
             });
-            console.log("Firebase sync successful.");
+
+            console.log("Firestore Base64 save successful.");
+            
+            // 5. Update totalScans in users collection
+            const uref = doc(db, "users", user.uid);
+            const userSnap = await getDoc(uref);
+            if (userSnap.exists()) {
+              await updateDoc(uref, {
+                totalScans: (userSnap.data()?.totalScans || 0) + 1,
+              });
+              console.log("User totalScans incremented.");
+            }
           } catch (fbErr) {
-            console.error("Firebase sync failed, but local copy exists:", fbErr);
+            console.error("FIRESTORE SAVE FAILED:", fbErr);
+            window.alert(`CRITICAL ERROR: Failed to save scan to database. \n\nReason: ${fbErr.message}`);
+          } finally {
+            setSaving(false);
           }
         })();
       }

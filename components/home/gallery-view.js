@@ -60,7 +60,7 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
             className="group relative bg-white rounded-[32px] overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
           >
             {/* Image Container */}
-            <div className="aspect-[4/5] overflow-hidden relative">
+            <div className="aspect-square overflow-hidden relative">
               <img
                 src={scan.image}
                 alt="Scan thumbnail"
@@ -77,7 +77,7 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
                   <button
                      onClick={(e) => {
                        e.stopPropagation();
-                       onDeleteScan(scan.id);
+                       onDeleteScan(scan);
                      }}
                      className="w-12 h-12 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center text-white hover:bg-red-500 transition-colors"
                   >

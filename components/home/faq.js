@@ -7,7 +7,7 @@ import { Plus, Minus } from "lucide-react";
 const faqs = [
   {
     q: "How does the AI analyze my photo?",
-    a: "We use Google's Gemini AI to analyze your facial structure, including jawline definition, skin quality, eye area symmetry, and overall facial proportions. The analysis provides detailed scoring and personalized improvement recommendations.",
+    a: "We use our L1FT AI to analyze your facial structure, including jawline definition, skin quality, eye area symmetry, and overall facial proportions. This proprietary L1FT AI detects landmarks locally to provide precise scores.",
   },
   {
     q: "Is my data safe and private?",
@@ -15,7 +15,7 @@ const faqs = [
   },
   {
     q: "What is the 30-Day Evolution Plan?",
-    a: "Based on your facial analysis results, our AI generates a personalized 4-week plan with specific habits, exercises, and focus areas tailored to help you reach your peak aesthetic potential.",
+    a: "Based on your L1FT AI analysis results, we generate a highly personal 4-week protocol. This plan is fully powered by L1FT AI to help you reach your maximum potential.",
   },
   {
     q: "Do I need to create an account?",
