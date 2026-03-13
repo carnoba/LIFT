@@ -3,22 +3,23 @@
 import { motion } from "framer-motion";
 import { FADE_DOWN_ANIMATION_VARIANTS } from "@/lib/constants";
 import { useUIStore, useSessionStore } from "@/lib/store";
-import { auth, googleProvider } from "@/lib/firebase";
+import { auth, googleProvider, setPersistence, browserLocalPersistence } from "@/lib/firebase";
 import { signInWithPopup } from "firebase/auth";
-import { Upload, Sparkles, ArrowRight, Calendar } from "lucide-react";
+import { Upload, Sparkles, ArrowRight, Calendar, Loader2 } from "lucide-react";
+import { useState } from "react";
 
 export default function Hero() {
   const setUploadOpen = useUIStore((s) => s.setUploadModalOpen);
   const { user } = useSessionStore();
 
-  const handleCTA = async () => {
+  const [redirecting, setRedirecting] = useState(false);
+
+  const setAuthModalOpen = useUIStore((s) => s.setAuthModalOpen);
+
+  const handleCTA = () => {
     if (!user) {
-      try {
-        await signInWithPopup(auth, googleProvider);
-      } catch (e) {
-        console.error(e);
-        return;
-      }
+      setAuthModalOpen(true);
+      return;
     }
     setUploadOpen(true);
   };
@@ -74,7 +75,8 @@ export default function Hero() {
         <div className="flex flex-col sm:flex-row gap-4 items-center justify-center">
           <button
             onClick={handleCTA}
-            className="group relative flex items-center gap-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white px-8 py-4 rounded-2xl font-semibold text-sm transition-all hover:shadow-2xl hover:shadow-indigo-200/50 hover:scale-[1.02] active:scale-[0.98] overflow-hidden"
+            disabled={redirecting}
+            className="group relative flex items-center gap-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white px-8 py-4 rounded-2xl font-semibold text-sm transition-all hover:shadow-2xl hover:shadow-indigo-200/50 hover:scale-[1.02] active:scale-[0.98] overflow-hidden disabled:opacity-70"
           >
             <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-violet-700 opacity-0 group-hover:opacity-100 transition-opacity" />
             <Upload className="w-4 h-4 relative z-10" />

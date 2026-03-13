@@ -1,8 +1,8 @@
 "use client";
 
 import { useSessionStore, useUIStore } from "@/lib/store";
-import { auth, googleProvider } from "@/lib/firebase";
-import { signInWithPopup, signOut } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { signOut } from "firebase/auth";
 import { motion } from "framer-motion";
 import { useState, useEffect } from "react";
 import { LogOut, User } from "lucide-react";
@@ -10,6 +10,7 @@ import { LogOut, User } from "lucide-react";
 export default function Navbar() {
   const { user } = useSessionStore();
   const [scrolled, setScrolled] = useState(false);
+  const setAuthModalOpen = useUIStore((s) => s.setAuthModalOpen);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 30);
@@ -17,12 +18,8 @@ export default function Navbar() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const login = async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (e) {
-      console.error(e);
-    }
+  const login = () => {
+    setAuthModalOpen(true);
   };
 
   return (

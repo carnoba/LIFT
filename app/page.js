@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signInWithPopup, setPersistence, browserLocalPersistence } from "firebase/auth";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp, collection, addDoc, query, where, orderBy, getDocs, deleteDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useSessionStore, useUIStore } from "@/lib/store";
@@ -16,9 +16,10 @@ import UploadModal from "@/components/home/upload-modal";
 import ResultsView from "@/components/home/results-view";
 import GalleryView from "@/components/home/gallery-view";
 import FAQ from "@/components/home/faq";
+import AuthModal from "@/components/auth-modal";
 
 export default function Home() {
-  const { setUser, setStatus, user } = useSessionStore();
+  const { setUser, setStatus, user, status } = useSessionStore();
   const { galleryOpen, setGalleryOpen } = useUIStore();
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
@@ -27,6 +28,7 @@ export default function Home() {
   const [introVisible, setIntroVisible] = useState(true);
   const [scans, setScans] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
 
   // Hide intro after animation
   useEffect(() => {
@@ -34,21 +36,48 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Sync Auth
+  // Simplified Auth Observer with 'Loop Kill' Timeout
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setUser(user);
+    let isMounted = true;
+
+    // 1. Force Local Persistence at mount
+    setPersistence(auth, browserLocalPersistence).catch(console.error);
+
+    // 2. Loop Kill Timeout: Force show UI after 5 seconds no matter what
+    const loopKill = setTimeout(() => {
+      if (isMounted && !authReady) {
+        console.warn("Auth check timed out. Forcing UI display.");
+        setAuthReady(true);
+      }
+    }, 5000);
+
+    // 3. Simple State Listener (Source of Truth)
+    const unsub = onAuthStateChanged(auth, (u) => {
+      if (!isMounted) return;
+      
+      if (u) {
+        console.log("User detected:", u.email);
+        setUser(u);
         setStatus("authenticated");
-        ensureUserDoc(user);
-        fetchScans(user.uid);
+        ensureUserDoc(u);
+        fetchScans(u.uid);
       } else {
+        console.log("No user session found.");
         setUser(null);
         setStatus("unauthenticated");
         setScans([]);
       }
+      
+      // Successfully checked state, clear timeout and show UI
+      clearTimeout(loopKill);
+      setAuthReady(true);
     });
-    return unsub;
+
+    return () => {
+      isMounted = false;
+      unsub();
+      clearTimeout(loopKill);
+    };
   }, []);
 
   async function fetchScans(uid) {
@@ -250,7 +279,17 @@ export default function Home() {
 
       {/* Main Content */}
       <div className="pt-28 pb-20 relative z-10 w-full flex flex-col items-center px-4">
-        {galleryOpen ? (
+        {!authReady ? (
+          <div className="flex flex-col items-center justify-center min-h-[60vh]">
+            <div className="w-16 h-16 relative">
+              <div className="absolute inset-0 border-4 border-indigo-100 rounded-full" />
+              <div className="absolute inset-0 border-4 border-t-indigo-500 rounded-full animate-spin" />
+            </div>
+            <p className="mt-8 text-slate-400 text-xs font-black uppercase tracking-[0.3em] animate-pulse">
+              Authenticating Evolution...
+            </p>
+          </div>
+        ) : galleryOpen ? (
           <GalleryView 
             scans={scans} 
             onBack={() => setGalleryOpen(false)} 
@@ -311,6 +350,7 @@ export default function Home() {
       </div>
 
       <UploadModal onUpload={handleUpload} />
+      <AuthModal />
 
       <footer className="relative z-10 py-12 text-center border-t border-slate-100 bg-white/50 backdrop-blur-sm mt-auto">
         <p className="text-[10px] font-bold text-slate-300 uppercase tracking-[0.4em]">
