@@ -82,7 +82,7 @@ export default function ParticleCanvas() {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
-        ctx.globalAlpha = p.opacity;
+        ctx.globalAlpha = p.opacity * 0.4; // Significantly reduced
         ctx.fill();
         ctx.globalAlpha = 1.0;
       }
@@ -93,12 +93,12 @@ export default function ParticleCanvas() {
           const dx = particles[i].x - particles[j].x;
           const dy = particles[i].y - particles[j].y;
           const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 100) {
+          if (dist < 80) { // Reduced distance
             ctx.beginPath();
             ctx.moveTo(particles[i].x, particles[i].y);
             ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(99, 102, 241, ${0.15 * (1 - dist / 100)})`;
-            ctx.lineWidth = 0.4;
+            ctx.strokeStyle = `rgba(99, 102, 241, ${0.05 * (1 - dist / 80)})`; // Fainter lines
+            ctx.lineWidth = 0.3;
             ctx.stroke();
           }
         }

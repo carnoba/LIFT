@@ -6,20 +6,20 @@ import { Plus, Minus } from "lucide-react";
 
 const faqs = [
   {
-    q: "How does the AI analyze my photo?",
-    a: "We use our L1FT AI to analyze your facial structure, including jawline definition, skin quality, eye area symmetry, and overall facial proportions. This proprietary L1FT AI detects landmarks locally to provide precise scores.",
+    q: "How does the L1FT Aesthetic Coach analyze my photo?",
+    a: "Our AI analyzes your unique bone structure and facial harmony using deep-vision landmarks. Instead of cold scores, it identifies your key strengths and growth areas to project your peak aesthetic potential.",
   },
   {
-    q: "Is my data safe and private?",
-    a: "Absolutely. Your photos are processed securely and are only stored if you're signed in (for your personal history). You can delete your account and all associated data at any time.",
+    q: "Is my biometric data safe?",
+    a: "Absolutely. Your photos are processed securely for aesthetic analysis and are only stored if you're signed in to track your 28-day evolution. You have full control to delete all data at any time.",
   },
   {
-    q: "What is the 30-Day Evolution Plan?",
-    a: "Based on your L1FT AI analysis results, we generate a highly personal 4-week protocol. This plan is fully powered by L1FT AI to help you reach your maximum potential.",
+    q: "What is the Daily Quest system?",
+    a: "Based on your specific feature definition, we generate a 4-week evolution plan. Each day has a 'Quest' designed to sharpen your aesthetics through personalized habits, exercises, and skincare.",
   },
   {
-    q: "Do I need to create an account?",
-    a: "You need to sign in with Google to use the analysis feature. This helps us save your scan history and provide a personalized experience. Signing up is free and takes just one click.",
+    q: "Do I need to sign in to see my vision?",
+    a: "Yes, signing in with Google allows the AI to track your progress over time in the Evolution Gallery and unlock the full 28-day Quest roadmap.",
   },
 ];
 

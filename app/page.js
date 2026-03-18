@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { onAuthStateChanged, signInWithPopup, setPersistence, browserLocalPersistence } from "firebase/auth";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp, collection, addDoc, query, where, orderBy, getDocs, deleteDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { useSessionStore, useUIStore } from "@/lib/store";
+import { useSessionStore, useUIStore, useCoachStore } from "@/lib/store";
 import { motion } from "framer-motion";
+import { Flame, Zap, ChevronRight, Bot } from "lucide-react";
+import Link from "next/link";
 
 import Navbar from "@/components/navbar";
 import Background from "@/components/background";
@@ -17,10 +19,12 @@ import ResultsView from "@/components/home/results-view";
 import GalleryView from "@/components/home/gallery-view";
 import FAQ from "@/components/home/faq";
 import AuthModal from "@/components/auth-modal";
+import FaceBotChat from "@/components/gamification/face-bot-chat";
 
 export default function Home() {
   const { setUser, setStatus, user, status } = useSessionStore();
   const { galleryOpen, setGalleryOpen } = useUIStore();
+  const { coachContext } = useCoachStore();
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [currentImage, setCurrentImage] = useState(null);
@@ -40,35 +44,28 @@ export default function Home() {
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Force Local Persistence at mount
     setPersistence(auth, browserLocalPersistence).catch(console.error);
 
-    // 2. Loop Kill Timeout: Force show UI after 5 seconds no matter what
     const loopKill = setTimeout(() => {
       if (isMounted && !authReady) {
-        console.warn("Auth check timed out. Forcing UI display.");
         setAuthReady(true);
       }
     }, 5000);
 
-    // 3. Simple State Listener (Source of Truth)
     const unsub = onAuthStateChanged(auth, (u) => {
       if (!isMounted) return;
       
       if (u) {
-        console.log("User detected:", u.email);
         setUser(u);
         setStatus("authenticated");
         ensureUserDoc(u);
         fetchScans(u.uid);
       } else {
-        console.log("No user session found.");
         setUser(null);
         setStatus("unauthenticated");
         setScans([]);
       }
       
-      // Successfully checked state, clear timeout and show UI
       clearTimeout(loopKill);
       setAuthReady(true);
     });
@@ -82,9 +79,6 @@ export default function Home() {
 
   async function fetchScans(uid) {
     try {
-      // 1. Get from LocalStorage first (Instant)
-      const localScans = JSON.parse(localStorage.getItem(`l1ft_scans_${uid || 'guest'}`) || "[]");
-      
       if (uid) {
         const q = query(collection(db, "scans"), where("userId", "==", uid));
         const snap = await getDocs(q);
@@ -93,17 +87,8 @@ export default function Home() {
           ...doc.data(),
           _sortDate: doc.data().timestamp?.toDate ? doc.data().timestamp.toDate().getTime() : doc.data().timestamp || Date.now()
         }));
-        
-        // Merge & Unique (Prefer Firebase)
-        const merged = [...fbScans];
-        localScans.forEach(ls => {
-          if (!merged.find(fs => fs.slug === ls.slug)) merged.push(ls);
-        });
-        
-        merged.sort((a, b) => b._sortDate - a._sortDate);
-        setScans(merged);
-      } else {
-        setScans(localScans);
+        fbScans.sort((a, b) => b._sortDate - a._sortDate);
+        setScans(fbScans);
       }
     } catch (e) {
       console.error("Fetch scans error:", e);
@@ -112,36 +97,12 @@ export default function Home() {
 
   const handleDeleteScan = async (scan) => {
     try {
-      console.log("Deleting scan:", scan.slug || scan.id);
-      
-      // 1. Delete from Firestore if it has an ID
       if (scan.id) {
         await deleteDoc(doc(db, "scans", scan.id));
       }
-      
-      // 2. Delete from LocalStorage (Sync with local state)
-      const uid = user?.uid || 'guest';
-      const storageKey = `l1ft_scans_${uid}`;
-      const localScans = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      
-      // Filter by slug (if exists) or ID or timestamp as fallback
-      const filtered = localScans.filter(ls => {
-        if (scan.slug && ls.slug) return ls.slug !== scan.slug;
-        if (scan.id && ls.id) return ls.id !== scan.id;
-        return ls.timestamp !== scan.timestamp;
-      });
-      
-      localStorage.setItem(storageKey, JSON.stringify(filtered));
-      
-      // 3. Update UI state
-      setScans(prev => prev.filter(s => {
-        if (scan.slug && s.slug) return s.slug !== scan.slug;
-        return s.timestamp !== scan.timestamp;
-      }));
-      
+      setScans(prev => prev.filter(s => s.id !== scan.id));
     } catch (e) {
       console.error("Delete error:", e);
-      alert("Could not delete scan. Check console for details.");
     }
   };
 
@@ -167,13 +128,10 @@ export default function Home() {
     setResult(null);
     setError(null);
     setAnalyzing(true);
-    setGalleryOpen(false); // Close gallery if uploading
-    console.log("Starting analysis process...");
+    setGalleryOpen(false);
 
     try {
-      const startTime = Date.now();
-      
-      // 1. Compression Utility (HTML5 Canvas)
+      // 1. Compression Utility
       const compressImage = async (base64) => {
         return new Promise((resolve) => {
           const img = new Image();
@@ -190,72 +148,78 @@ export default function Home() {
       };
 
       const compressedData = await compressImage(imageData);
-      const sizeInKB = Math.round(compressedData.length / 1024);
-      console.log(`Compressed image size: ${sizeInKB}KB`);
-
-      if (sizeInKB > 500) {
-        console.warn("Compressed image still exceeds 500KB!");
-      }
-      
       const { analyzeFaceLocally } = await import("@/lib/vision");
       const img = new Image();
       img.src = compressedData;
-      await new Promise((resolve) => { img.onload = resolve; });
+      await new Promise((resolve, reject) => { 
+        img.onload = async () => {
+          try {
+            if ('decode' in img) await img.decode();
+            resolve();
+          } catch (e) { resolve(); } // Fallback if decode fails
+        };
+        img.onerror = reject;
+      });
 
-      const analysis = await analyzeFaceLocally(img);
-      
-      console.log(`Local analysis completed in ${Date.now() - startTime}ms`);
+      // Fetch Active Habit Context for Smart Tips
+      let activeHabit = null;
+      if (user) {
+        const hSnap = await getDocs(query(collection(db, `users/${user.uid}/habits`), where("status", "==", "Active")));
+        if (!hSnap.empty) activeHabit = hSnap.docs[0].data();
+      }
+
+      const localAnalysis = await analyzeFaceLocally(img, activeHabit);
+
+      // 2. Call AI API for deeper insights
+      let analysis = localAnalysis;
+      try {
+        const aiRes = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ 
+            image: compressedData, 
+            landmarks: {
+               jawline: localAnalysis.jawline,
+               symmetry: localAnalysis.symmetry,
+               proportions: localAnalysis.eyes
+            } 
+          })
+        });
+
+        if (aiRes.ok) {
+          const aiData = await aiRes.json();
+          if (aiData.analysis) {
+            analysis = { ...localAnalysis, ...aiData.analysis, aiPowered: true };
+          }
+        }
+      } catch (aiErr) {
+        console.error("AI API Error:", aiErr);
+      }
 
       setResult(analysis);
       
-      // 2. Prepare Scan Object
       const timestamp = Date.now();
-      const localSlug = `scan-${user?.uid?.slice(0, 5) || 'guest'}-${timestamp}`;
       const newScan = {
-        slug: localSlug,
         userId: user?.uid || 'guest',
-        image: compressedData, // Use local compressed data for instant view
+        image: compressedData,
         analysis: analysis,
         timestamp: timestamp,
         _sortDate: timestamp
       };
 
-      // 3. Save to LocalStorage (Instant Backup)
-      const currentLocal = JSON.parse(localStorage.getItem(`l1ft_scans_${user?.uid || 'guest'}`) || "[]");
-      localStorage.setItem(`l1ft_scans_${user?.uid || 'guest'}`, JSON.stringify([newScan, ...currentLocal]));
-      setScans(prev => [newScan, ...prev]);
-
-      // 4. Background Sync to Firestore (Base64 Save)
       if (user) {
         setSaving(true);
-        (async () => {
-          try {
-            console.log("Saving to Firestore with Base64 payload...");
-            
-            // The scan object already contains the compressed Base64 in 'image'
-            await addDoc(collection(db, "scans"), {
-              ...newScan,
-              timestamp: serverTimestamp()
-            });
-
-            console.log("Firestore Base64 save successful.");
-            
-            // 5. Update totalScans in users collection
-            const uref = doc(db, "users", user.uid);
-            const userSnap = await getDoc(uref);
-            if (userSnap.exists()) {
-              await updateDoc(uref, {
-                totalScans: (userSnap.data()?.totalScans || 0) + 1,
-              });
-              console.log("User totalScans incremented.");
-            }
-          } catch (fbErr) {
-            console.error("FIRESTORE SAVE FAILED:", fbErr);
-            window.alert(`CRITICAL ERROR: Failed to save scan to database. \n\nReason: ${fbErr.message}`);
-          } finally {
-            setSaving(false);
-          }
-        })();
+        const docRef = await addDoc(collection(db, "scans"), { ...newScan, timestamp: serverTimestamp() });
+        setScans(prev => [{ ...newScan, id: docRef.id }, ...prev]);
+        
+        const uref = doc(db, "users", user.uid);
+        const userSnap = await getDoc(uref);
+        if (userSnap.exists()) {
+          await updateDoc(uref, { totalScans: (userSnap.data()?.totalScans || 0) + 1 });
+        }
+        setSaving(false);
+      } else {
+        setScans(prev => [newScan, ...prev]);
       }
     } catch (e) {
       console.error("handleUpload error:", e);
@@ -267,18 +231,12 @@ export default function Home() {
 
   return (
     <main className="relative min-h-screen selection:bg-indigo-500 selection:text-white">
-      {/* Animated Intro */}
       {introVisible && <IntroOverlay />}
-
-      {/* Background effects */}
       <Background />
       <ParticleCanvas />
-
-      {/* Navbar */}
       <Navbar />
 
-      {/* Main Content */}
-      <div className="pt-28 pb-20 relative z-10 w-full flex flex-col items-center px-4">
+      <div className="pt-24 md:pt-28 pb-safe relative z-10 w-full flex flex-col items-center px-4 md:px-8 overflow-x-hidden max-w-full">
         {!authReady ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh]">
             <div className="w-16 h-16 relative">
@@ -301,10 +259,95 @@ export default function Home() {
             onDeleteScan={handleDeleteScan}
           />
         ) : (
-          <>
+          <div className="w-full flex flex-col items-center">
             {!result && !analyzing ? (
-              <div className="flex flex-col items-center w-full">
+              <div className="flex flex-col items-center w-full max-w-[1400px] mx-auto px-4 mt-8">
+                {/* 1. HERO (ALWAYS TOP ACCORDING TO USER) */}
                 <Hero />
+
+                {/* 2. EVOLUTION HUB (FOLLOWS HERO FOR LOGGED IN USERS) */}
+                {user && (
+                   <motion.div
+                     initial={{ opacity: 0, y: 30 }}
+                     animate={{ opacity: 1, y: 0 }}
+                     className="w-full space-y-20 mt-32 mb-20"
+                   >
+                     <div className="flex flex-col items-center gap-4 mb-10">
+                        <span className="text-[10px] font-black text-indigo-500 uppercase tracking-[0.5em] italic">Evolution Mission Control</span>
+                        <div className="h-px w-20 bg-gradient-to-r from-transparent via-indigo-500 to-transparent" />
+                     </div>
+
+                     {/* OVERSIZED EVOLUTION HUB */}
+                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8 w-full">
+                        {/* Cards as before */}
+                        <Link href="/coach" className="group relative p-8 md:p-12 rounded-[32px] md:rounded-[56px] bg-slate-900 shadow-[0_30px_80px_-20px_rgba(79,70,229,0.3)] md:shadow-[0_40px_100px_-20px_rgba(79,70,229,0.3)] overflow-hidden transition-all hover:-translate-y-2 hover:shadow-indigo-500/40 touch-manipulation">
+                           <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/20 rounded-full blur-[80px] -mr-32 -mt-32 group-hover:bg-indigo-500/40 transition-all duration-700" />
+                           <div className="relative z-10 space-y-8">
+                              <div className="w-20 h-20 rounded-[32px] bg-indigo-500 flex items-center justify-center text-white shadow-2xl shadow-indigo-500/50 group-hover:rotate-12 transition-transform duration-500">
+                                 <Bot className="w-10 h-10" />
+                              </div>
+                              <div className="space-y-2">
+                                 <span className="text-[10px] font-black text-indigo-400 uppercase tracking-[0.5em] block italic">Neural Evolution V2</span>
+                                 <h3 className="text-4xl font-black text-white italic uppercase tracking-tighter leading-none">Neural<br />Coach</h3>
+                              </div>
+                              <div className="flex items-center gap-3 pt-6 border-t border-white/10">
+                                 <span className="text-[10px] font-black text-white uppercase tracking-widest italic">Enter Hub</span>
+                                 <ChevronRight className="w-4 h-4 text-indigo-500 group-hover:translate-x-2 transition-transform" />
+                              </div>
+                           </div>
+                        </Link>
+
+                        <Link href="/habits" className="group relative p-8 md:p-12 rounded-[32px] md:rounded-[56px] bg-white border border-slate-100 shadow-[0_30px_80px_-20px_rgba(249,115,22,0.15)] md:shadow-[0_40px_100px_-20px_rgba(249,115,22,0.15)] overflow-hidden transition-all hover:-translate-y-2 hover:shadow-orange-200 touch-manipulation">
+                           <div className="absolute top-0 right-0 w-64 h-64 bg-orange-500/5 rounded-full blur-[80px] -mr-32 -mt-32 group-hover:bg-orange-500/10 transition-all duration-700" />
+                           <div className="relative z-10 space-y-8">
+                              <div className="w-20 h-20 rounded-[32px] bg-orange-500 flex items-center justify-center text-white shadow-2xl shadow-orange-500/50 group-hover:-rotate-12 transition-transform duration-500">
+                                 <Flame className="w-10 h-10" />
+                              </div>
+                              <div className="space-y-2">
+                                 <span className="text-[10px] font-black text-orange-600 uppercase tracking-[0.5em] block italic">Break Constraints</span>
+                                 <h3 className="text-4xl font-black text-slate-900 italic uppercase tracking-tighter leading-none">Habit<br />Freedom</h3>
+                              </div>
+                              <div className="flex items-center gap-3 pt-6 border-t border-slate-100">
+                                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Initiate Quest</span>
+                                 <ChevronRight className="w-4 h-4 text-orange-500 group-hover:translate-x-2 transition-transform" />
+                              </div>
+                           </div>
+                        </Link>
+
+                        <Link href="/challenges" className="group relative p-8 md:p-12 rounded-[32px] md:rounded-[56px] bg-white border border-slate-100 shadow-[0_30px_80px_-20px_rgba(16,185,129,0.15)] md:shadow-[0_40px_100px_-20px_rgba(16,185,129,0.15)] overflow-hidden transition-all hover:-translate-y-2 hover:shadow-emerald-200 touch-manipulation">
+                           <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-[80px] -mr-32 -mt-32 group-hover:bg-emerald-500/10 transition-all duration-700" />
+                           <div className="relative z-10 space-y-8">
+                              <div className="w-20 h-20 rounded-[32px] bg-emerald-500 flex items-center justify-center text-white shadow-2xl shadow-emerald-500/50 group-hover:rotate-6 transition-transform duration-500">
+                                 <Zap className="w-10 h-10" />
+                              </div>
+                              <div className="space-y-2">
+                                 <span className="text-[10px] font-black text-emerald-600 uppercase tracking-[0.5em] block italic">Daily Protocols</span>
+                                 <h3 className="text-4xl font-black text-slate-900 italic uppercase tracking-tighter leading-none">Daily<br />Quests</h3>
+                              </div>
+                              <div className="flex items-center gap-3 pt-6 border-t border-slate-100">
+                                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Claim Loot</span>
+                                 <ChevronRight className="w-4 h-4 text-emerald-500 group-hover:translate-x-2 transition-transform" />
+                              </div>
+                           </div>
+                        </Link>
+                     </div>
+
+                      {/* 3. AI COACH (CONDITIONAL BOTTOM LAYER) */}
+                     {coachContext && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          className="pt-12 md:pt-20 w-full max-w-4xl mx-auto"
+                        >
+                          <div className="mb-6 flex items-center justify-center gap-3">
+                             <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-ping" />
+                             <span className="text-[10px] font-black text-indigo-500 uppercase tracking-[0.6em] italic text-center">Contextual Session Active</span>
+                          </div>
+                          <FaceBotChat />
+                        </motion.div>
+                     )}
+                   </motion.div>
+                )}
               </div>
             ) : (
               <div className="animate-in fade-in zoom-in-95 duration-700 w-full flex flex-col items-center">
@@ -327,25 +370,17 @@ export default function Home() {
                     }}
                   />
                 )}
-                {error && !analyzing && (
-                  <div className="w-full max-w-lg mt-6 p-4 bg-orange-50 border border-orange-100 rounded-2xl text-orange-600 text-center text-xs font-bold animate-in slide-in-from-top-2">
-                    ⚠️ {error}
-                  </div>
-                )}
               </div>
             )}
-          </>
-        )}
-        
-        {!result && !analyzing && !galleryOpen && (
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1 }}
-            className="w-full"
-          >
-            <FAQ />
-          </motion.div>
+            
+            {error && !analyzing && (
+              <div className="w-full max-w-lg mt-6 p-4 bg-orange-50 border border-orange-100 rounded-2xl text-orange-600 text-center text-xs font-bold animate-in slide-in-from-top-2">
+                ⚠️ {error}
+              </div>
+            )}
+
+            {!result && !analyzing && !galleryOpen && <FAQ />}
+          </div>
         )}
       </div>
 

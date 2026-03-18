@@ -20,6 +20,10 @@
   body {
     @apply bg-surface text-slate-800 font-default;
     overflow-x: hidden;
+    /* iOS Safe Areas */
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 }
 
@@ -97,4 +101,10 @@
 
 .blob-delay {
   @apply animate-blob-reverse;
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 }

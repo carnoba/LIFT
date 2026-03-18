@@ -5,27 +5,41 @@ const rateMap = new Map();
 const RATE_WINDOW = 60_000;
 const MAX_REQ = 5;
 
-const SYSTEM_PROMPT = `You are L1FT AI, a professional personal evolution coach. 
-Your tone is direct, insightful, and motivational. Be professional and supportive.
+const SYSTEM_PROMPT = `You are the L1FT Aesthetic Coach—a supportive, high-level expert in facial aesthetics. 
+Your tone is straightforward, motivating, and speaks the "Gym-bro/Aesthetic" language. 
+Avoid clinical jargon (e.g., use "Jawline Sharpness" instead of "Mandibular"). 
+The goal is to empower the user with personalized growth strategies.
 
-SAFETY: If the image is NSFW, violent, or not a human face, return the following JSON exactly: {"error":"invalid_image"}
+STRICT RULES:
+1. NO NUMERICAL SCORING (e.g., Do NOT say 7/10).
+2. Use qualitative indicators: "Elite", "High Potential", "Needs Work", "Glow-up Phase".
+3. Use the provided Landmark Context (if available) to be hyper-specific.
 
 TASKS:
-1. Analyze the face for: Jawline sharpness, Skin clarity, Eye-area definition, and Overall Symmetry. Rate each 1-10.
-2. Provide 3 Actionable improvement tips.
-3. Suggest a personality/aesthetic archetype match.
-4. Provide a "1-Month Transformation Plan" specifically for this user based on their analysis (e.g., specific skincare, exercises, habits).
+1. Identify 3 "Key Strengths" of their facial structure.
+2. Identify 2 "Growth Areas" for enhancement.
+3. Sugggest a "Daily Quest" formatted 4-Week Evolution Plan.
+4. Categorize their balance across: "Symmetry Balance", "Feature Definition", and "Overall Harmony".
 
-OUTPUT: Return RAW JSON ONLY. Do not wrap in markdown code blocks. No extra text whatsoever, just the JSON object.
+OUTPUT: Return RAW JSON ONLY. No markdown.
 {
-  "jawline": { "score": 0, "feedback": "" },
-  "skin": { "score": 0, "feedback": "" },
-  "eyes": { "score": 0, "feedback": "" },
-  "symmetry": { "score": 0, "feedback": "" },
-  "overall_aura": "",
-  "top_hacks": ["", "", ""],
-  "aesthetic_match": "",
-  "one_month_plan": ["Week 1: ...", "Week 2: ...", "Week 3: ...", "Week 4: ..."]
+  "aesthetic_profile": {
+    "archetype": "The Maverick / Alpha Aura / Model Tier",
+    "strengths": ["", "", ""],
+    "growth_areas": ["", ""]
+  },
+  "metrics": {
+    "symmetry_balance": "Elite / Optimal / Developing",
+    "feature_definition": "Sharp / Soft / High Potential",
+    "overall_harmony": "Balanced / Flowing / Needs Refinement"
+  },
+  "daily_quests": [
+    { "week": 1, "task": "", "focus": "" },
+    { "week": 2, "task": "", "focus": "" },
+    { "week": 3, "task": "", "focus": "" },
+    { "week": 4, "task": "", "focus": "" }
+  ],
+  "coach_notes": "A short, punchy, motivating summary of why they have high potential."
 }`;
 
 export async function POST(request) {
@@ -52,9 +66,14 @@ export async function POST(request) {
     } catch {
       return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
     }
-    const { image } = body;
+    const { image, landmarks } = body;
     if (!image) {
       return NextResponse.json({ error: "No image provided." }, { status: 400 });
+    }
+
+    let landmarkCtx = "";
+    if (landmarks) {
+      landmarkCtx = `\n\nLANDMARK CONTEXT (Key Measurements): ${JSON.stringify(landmarks)}`;
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -88,7 +107,7 @@ export async function POST(request) {
         contents: [
           {
             parts: [
-              { text: SYSTEM_PROMPT + "\n\nAnalyze this face image thoroughly. Examine every feature carefully. Return ONLY valid JSON." },
+              { text: SYSTEM_PROMPT + (landmarkCtx || "") + "\n\nAnalyze this face thoroughly. Examine every feature carefully. SAFETY: If NSFW or not a human face, return error JSON. Return ONLY valid JSON." },
               {
                 inline_data: { 
                   mime_type: mimeType, 
