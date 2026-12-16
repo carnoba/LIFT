@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, LogOut, RotateCcw, Target } from "lucide-react";
+import { X, LogOut, RotateCcw, Target, ShieldCheck } from "lucide-react";
 import { useUIStore, useSessionStore } from "@/lib/store";
-import { auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { idbGetScans } from "@/lib/idb-cache";
 import { migrateToCloud } from "@/lib/cloud-sync";
+import { COACH_PERMISSION_DEFS, readCoachPermissions, writeCoachPermissions } from "@/lib/permissions";
 import SyncStatus from "@/components/sync-status";
 
 const GOALS = ["Structure", "Symmetry", "Skin", "Definition"];
@@ -21,6 +23,7 @@ export default function SettingsModal() {
   const [saved, setSaved] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState(null);
+  const [coachPerms, setCoachPerms] = useState({});
 
   useEffect(() => {
     if (settingsModalOpen) {
@@ -28,8 +31,22 @@ export default function SettingsModal() {
       setConfirmReset(false);
       setSaved(false);
       setSyncMsg(null);
+      setCoachPerms(readCoachPermissions());
     }
   }, [settingsModalOpen]);
+
+  const toggleCoachPerm = (key) => {
+    const next = { ...coachPerms, [key]: !coachPerms[key] };
+    setCoachPerms(next);
+    writeCoachPermissions(next);
+    if (user) {
+      setDoc(
+        doc(db, `users/${user.uid}/meta`, "connection"),
+        { coachPermissions: next, updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch((e) => console.warn("Coach permission sync skipped:", e?.code || e?.message));
+    }
+  };
 
   if (!settingsModalOpen) return null;
 
@@ -122,6 +139,30 @@ export default function SettingsModal() {
               {syncing ? "Syncing…" : "Sync Local Data to Cloud"}
             </button>
             {syncMsg && <p className="text-sm text-ink-soft mt-2 leading-relaxed">{syncMsg}</p>}
+          </div>
+
+          <div className="border-t border-line pt-6">
+            <div className="flex items-center gap-2 mb-3">
+              <ShieldCheck className="w-4 h-4 text-bronze" />
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Coach &amp; agent data permissions</p>
+            </div>
+            <div className="space-y-1">
+              {COACH_PERMISSION_DEFS.map((perm) => (
+                <label key={perm.key} className="flex items-start gap-3 py-2 cursor-pointer border-b border-line last:border-0">
+                  <input
+                    type="checkbox"
+                    checked={!!coachPerms[perm.key]}
+                    onChange={() => toggleCoachPerm(perm.key)}
+                    className="mt-1 w-4 h-4 accent-[#1B3B2B]"
+                  />
+                  <span className="text-sm text-ink leading-snug">{perm.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="text-sm text-ink-soft mt-2 leading-relaxed">
+              These control the in-app coach and are saved to this browser (and your account when signed in).
+              MCP agent permissions live on Connect.
+            </p>
           </div>
 
           <div>

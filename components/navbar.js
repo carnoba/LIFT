@@ -30,7 +30,7 @@ export default function Navbar() {
 
   return (
     <nav
-      className={`fixed top-0 inset-x-0 z-50 h-16 flex items-center justify-between px-5 md:px-10 border-b transition-shadow duration-300 ${
+      className={`sticky top-0 z-50 h-16 flex items-center justify-between px-5 md:px-10 border-b transition-shadow duration-300 ${
         scrolled
           ? "bg-canvas/98 border-line shadow-[0_1px_0_rgba(20,20,19,0.04)]"
           : "bg-canvas/98 border-line"

@@ -2,23 +2,21 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { X, Send, Sparkles, Check, AlertCircle, Plus, Loader2 } from "lucide-react";
+import { motion } from "framer-motion";
+import { X, Send, Sparkles, Check, AlertCircle, Plus, Loader2, ChevronDown, MessageSquare, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { idbGetScans } from "@/lib/idb-cache";
-import { subscribeScans, subscribeRoutines, mergeScans } from "@/lib/cloud-sync";
-import { readPermissions, filterContext } from "@/lib/permissions";
+import { subscribeScans, subscribeRoutines, mergeScans, saveCloudRoutine } from "@/lib/cloud-sync";
+import { readToken, readCoachPermissions, defaultCoachPermissions } from "@/lib/permissions";
 import { buildUserContext } from "@/lib/user-context";
-import { readToken } from "@/lib/permissions";
-import { syncNow } from "@/lib/sync-client";
-import Markdown from "./markdown";
-import LiveMonitor from "@/components/routines/live-monitor";
 import { useSessionStore } from "@/lib/store";
 import { db } from "@/lib/firebase";
-import { saveCloudRoutine } from "@/lib/cloud-sync";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firestore";
+import { deepClean } from "@/lib/deep-clean";
+import { syncNow } from "@/lib/sync-client";
+import Markdown from "./markdown";
 
 const PROVIDERS = {
   OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openai/gpt-4o-mini", style: "openai" },
@@ -33,6 +31,8 @@ const QUICK_PROMPTS = [
   "Compare my progress across scans",
 ];
 
+const CHAT_KEY = "coachChats";
+
 const ROUTINE_HINT = `
 
 When you recommend a routine, end your reply with a fenced block exactly like:
@@ -41,23 +41,40 @@ When you recommend a routine, end your reply with a fenced block exactly like:
 \`\`\`
 Keep the block valid JSON and include at most one per reply.`;
 
+const NO_ROUTINE_HINT = `
+
+Routine recommendations are disabled by the user. Answer questions and explain findings, but do not propose new routines.`;
+
 const parseRoutine = (text) => {
-  const match = [...text.matchAll(/```apply_routine\s*([\s\S]*?)```/g)].pop();
+  const match = [...String(text).matchAll(/```apply_routine\s*([\s\S]*?)```/g)].pop();
   if (!match) return null;
   try {
     const r = JSON.parse(match[1]);
-    if (!r?.name) return null;
-    return r;
+    return r?.name ? r : null;
   } catch {
     return null;
   }
+};
+
+const newId = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+const mergeThreads = (a = [], b = []) => {
+  const map = new Map();
+  for (const t of [...a, ...b]) {
+    const prev = map.get(t.id);
+    if (!prev || (t.updatedAt || 0) >= (prev.updatedAt || 0)) map.set(t.id, t);
+  }
+  return [...map.values()].sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0));
 };
 
 export default function ByokCoach({ open, onClose, result = null }) {
   const { user } = useSessionStore();
   const [byok, setByok] = useState(null);
   const [model, setModel] = useState("");
-  const [messages, setMessages] = useState([]);
+  const [showModel, setShowModel] = useState(false);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -66,33 +83,83 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [idbScans, setIdbScans] = useState([]);
   const [cloudScans, setCloudScans] = useState([]);
   const [cloudRoutines, setCloudRoutines] = useState([]);
-  const [consent, setConsent] = useState(false);
+  const [coachPerms, setCoachPerms] = useState(defaultCoachPermissions);
+  const [threads, setThreads] = useState([]);
+  const [cloudThreads, setCloudThreads] = useState([]);
+  const [activeId, setActiveId] = useState(null);
+  const [showChats, setShowChats] = useState(false);
   const bottomRef = useRef(null);
+  const migratedRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  // Load BYOK, permissions, local threads and live account data.
   useEffect(() => {
     if (!open) return;
-    setConsent(!!result); // enabled by default when opened from Results
     const saved = readLocal("byok", null);
     setByok(saved);
     setModel(saved ? PROVIDERS[saved.provider]?.model || "" : "");
     setError(null);
+    setShowChats(false);
+    setShowModel(false);
 
+    const loadPerms = () => setCoachPerms(readCoachPermissions());
+    loadPerms();
+    window.addEventListener("l1ft:local", loadPerms);
+
+    setThreads(readLocal(CHAT_KEY, []));
     idbGetScans(user?.uid || null).then(setIdbScans);
+
+    let unsubS = () => {};
+    let unsubR = () => {};
+    let unsubChats = () => {};
     if (user) {
-      const unsubS = subscribeScans(user.uid, setCloudScans, (err) => console.warn("Coach scan sync:", err?.code || err?.message));
-      const unsubR = subscribeRoutines(user.uid, setCloudRoutines, (err) => console.warn("Coach routine sync:", err?.code || err?.message));
-      return () => { unsubS(); unsubR(); };
+      unsubS = subscribeScans(user.uid, setCloudScans, (err) => console.warn("Coach scan sync:", err?.code || err?.message));
+      unsubR = subscribeRoutines(user.uid, setCloudRoutines, (err) => console.warn("Coach routine sync:", err?.code || err?.message));
+      unsubChats = onSnapshot(
+        collection(db, `users/${user.uid}/coachChats`),
+        (snap) => setCloudThreads(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (err) => console.warn("Coach chat sync:", err?.code || err?.message)
+      );
+    } else {
+      setCloudThreads([]);
+      setCloudRoutines(readLocal("habits", []));
     }
-    setCloudRoutines(readLocal("habits", []));
-  }, [open, user, result]);
+
+    return () => {
+      window.removeEventListener("l1ft:local", loadPerms);
+      unsubS();
+      unsubR();
+      unsubChats();
+    };
+  }, [open, user]);
+
+  // Migrate local chats into the account once per session.
+  useEffect(() => {
+    if (!open || !user || migratedRef.current) return;
+    const local = readLocal(CHAT_KEY, []);
+    if (!local.length) return;
+    migratedRef.current = true;
+    (async () => {
+      for (const t of local) {
+        try {
+          await setDoc(doc(db, `users/${user.uid}/coachChats`, t.id), deepClean(t), { merge: true });
+        } catch (e) {
+          console.warn("Chat migration skipped:", e?.code || e?.message);
+        }
+      }
+    })();
+  }, [open, user]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  }, [activeId, loading]);
+
+  const allThreads = useMemo(() => mergeThreads(cloudThreads, threads), [cloudThreads, threads]);
+  const active = useMemo(() => allThreads.find((t) => t.id === activeId) || null, [allThreads, activeId]);
+  const messages = active?.messages || [];
 
   const allScans = useMemo(() => {
     const base = mergeScans(cloudScans, idbScans);
@@ -109,28 +176,77 @@ export default function ByokCoach({ open, onClose, result = null }) {
     });
   }, [cloudRoutines, open]);
 
-  const counts = useMemo(() => ({
-    scans: allScans.length,
-    routines: allRoutines.length,
-    timerLogs: allRoutines.reduce((n, r) => n + (r.timerLog?.length || 0), 0),
-    checkIns: allRoutines.reduce((n, r) => n + (r.completions?.length || 0), 0),
-  }), [allScans, allRoutines]);
-
   const userContext = useMemo(() => {
     if (!open || !mounted) return null;
     return buildUserContext(allScans, allRoutines);
   }, [open, mounted, allScans, allRoutines]);
 
-  const systemPrompt = useMemo(() => {
-    if (!consent) {
-      return `${ELITE_COACH_SKILL}${ROUTINE_HINT}\n\n## Context\nThe user has not enabled data access. Ask them to enable the consent toggle for personalized coaching.`;
+  const contextForPrompt = useMemo(() => {
+    const ctx = userContext || {};
+    const out = {};
+    if (coachPerms.scans) {
+      if (ctx.latestScan) out.latestScan = ctx.latestScan;
+      if ((ctx.history || []).length) out.history = ctx.history;
     }
-    const permitted = filterContext(userContext || {}, readPermissions());
-    delete permitted.privacy;
-    return `${ELITE_COACH_SKILL}${ROUTINE_HINT}\n\n## Permitted L1FT context\n\`\`\`json\n${JSON.stringify(permitted, null, 2)}\n\`\`\``;
-  }, [userContext, consent]);
+    if (coachPerms.activity && (ctx.routines || []).length) out.routines = ctx.routines;
+    return out;
+  }, [userContext, coachPerms]);
+
+  const systemPrompt = useMemo(
+    () =>
+      `${ELITE_COACH_SKILL}${coachPerms.recommendations ? ROUTINE_HINT : NO_ROUTINE_HINT}\n\n## Permitted L1FT context\n\`\`\`json\n${JSON.stringify(contextForPrompt, null, 2)}\n\`\`\``,
+    [contextForPrompt, coachPerms.recommendations]
+  );
+
+  const allPermissionsOff = !coachPerms.scans && !coachPerms.activity && !coachPerms.recommendations;
 
   if (!open || !mounted) return null;
+
+  const saveThread = async (thread) => {
+    const next = { ...thread, updatedAt: Date.now() };
+    setThreads((prev) => {
+      const merged = mergeThreads([next], prev);
+      writeLocal(CHAT_KEY, merged);
+      return merged;
+    });
+    if (user) {
+      try {
+        await setDoc(doc(db, `users/${user.uid}/coachChats`, next.id), deepClean(next), { merge: true });
+      } catch (e) {
+        console.warn("Chat save skipped:", e?.code || e?.message);
+      }
+    }
+  };
+
+  const startNewChat = () => {
+    setActiveId(null);
+    setApplied({});
+    setError(null);
+    setShowChats(false);
+  };
+
+  const selectThread = (id) => {
+    setActiveId(id);
+    setApplied({});
+    setError(null);
+    setShowChats(false);
+  };
+
+  const deleteThread = async (id) => {
+    setThreads((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      writeLocal(CHAT_KEY, next);
+      return next;
+    });
+    if (user) {
+      try {
+        await deleteDoc(doc(db, `users/${user.uid}/coachChats`, id));
+      } catch (e) {
+        console.warn("Chat delete skipped:", e?.code || e?.message);
+      }
+    }
+    if (activeId === id) setActiveId(null);
+  };
 
   const send = async (override) => {
     const text = (override ?? input).trim();
@@ -140,14 +256,25 @@ export default function ByokCoach({ open, onClose, result = null }) {
       return;
     }
     const cfg = PROVIDERS[byok.provider] || PROVIDERS.OpenAI;
-    const nextHistory = [...messages, { role: "user", text }];
-    setMessages(nextHistory);
+    const base = active || {
+      id: newId(),
+      title: text.slice(0, 48),
+      provider: byok.provider,
+      model: model || cfg.model,
+      messages: [],
+      updatedAt: Date.now(),
+    };
+    const userMsg = { role: "user", text, at: Date.now() };
+    const working = { ...base, provider: byok.provider, model: model || cfg.model, messages: [...base.messages, userMsg] };
+    setActiveId(working.id);
     setInput("");
     setLoading(true);
     setError(null);
+    await saveThread(working);
 
     try {
       let res;
+      const apiMessages = working.messages;
       if (cfg.style === "anthropic") {
         res = await fetch(cfg.url, {
           method: "POST",
@@ -161,7 +288,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
             model: model || cfg.model,
             max_tokens: 1400,
             system: systemPrompt,
-            messages: nextHistory.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.text })),
+            messages: apiMessages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.text })),
           }),
         });
       } else {
@@ -172,7 +299,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
             model: model || cfg.model,
             temperature: 0.6,
             max_tokens: 1400,
-            messages: [{ role: "system", content: systemPrompt }, ...nextHistory.map((m) => ({ role: m.role, content: m.text }))],
+            messages: [{ role: "system", content: systemPrompt }, ...apiMessages.map((m) => ({ role: m.role, content: m.text }))],
           }),
         });
       }
@@ -184,9 +311,10 @@ export default function ByokCoach({ open, onClose, result = null }) {
       const data = await res.json();
       const reply = (cfg.style === "anthropic" ? data.content?.[0]?.text : data.choices?.[0]?.message?.content) || "";
       if (!reply) throw new Error("The provider returned an empty reply.");
-      setMessages([...nextHistory, { role: "assistant", text: reply }]);
+      await saveThread({ ...working, messages: [...working.messages, { role: "assistant", text: reply, at: Date.now() }] });
     } catch (e) {
       setError(e.message || "The coach request failed.");
+      await saveThread({ ...working, messages: [...working.messages, { role: "assistant", text: `Request failed: ${e.message || "unknown error"}`, at: Date.now(), error: true }] });
     } finally {
       setLoading(false);
     }
@@ -203,27 +331,20 @@ export default function ByokCoach({ open, onClose, result = null }) {
       status: "Active",
     };
 
-    // Local mirror first: applying must always succeed.
     const localEntry = { ...base, id: `local-${Date.now()}`, startDate: Date.now() };
     writeLocal("habits", [localEntry, ...readLocal("habits", [])]);
 
     if (user) {
       try {
-        await saveCloudRoutine(user.uid, {
-          ...base,
-          startDate: serverTimestamp(),
-          createdAt: serverTimestamp(),
-          bestStreak: 0,
-        });
+        await saveCloudRoutine(user.uid, { ...base, startDate: Date.now(), createdAt: Date.now(), bestStreak: 0 });
       } catch (fbErr) {
-        // Keep the local routine; permissions must not block the user.
         console.warn("Firestore routine save skipped:", fbErr?.code || fbErr?.message);
       }
     }
 
     const token = readToken();
     if (token) {
-      const ctx = buildUserContext(localScans, readLocal("habits", []));
+      const ctx = buildUserContext(idbScans, readLocal("habits", []));
       syncNow(token, { routines: ctx.routines });
     }
 
@@ -243,64 +364,88 @@ export default function ByokCoach({ open, onClose, result = null }) {
         aria-label="In-app coach"
         className="relative h-full w-full sm:w-[520px] bg-card border-l border-line flex flex-col"
       >
-        <div className="p-5 md:p-6 border-b border-line flex items-start justify-between gap-4">
-          <div>
-            <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-1">In-app coach</p>
-            <h2 className="font-display text-2xl text-ink tracking-[-0.01em]">Elite coach</h2>
-            <p className="font-mono text-sm text-ink-soft mt-1">
-              {byok ? `${byok.provider} · ${model || PROVIDERS[byok.provider]?.model}` : "No API key saved"}
-            </p>
+        <header className="px-5 md:px-6 py-4 border-b border-line">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-1">In-app coach</p>
+              <h2 className="font-display text-2xl text-ink tracking-[-0.01em] truncate">Elite coach</h2>
+              <p className="font-mono text-sm text-ink-soft mt-1 truncate">
+                {byok ? `${byok.provider} · ${model || PROVIDERS[byok.provider]?.model}` : "No API key saved"}
+              </p>
+            </div>
+            <button
+              onClick={onClose}
+              aria-label="Close coach"
+              className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-ink hover:border-line-strong transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close coach"
-            className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-ink hover:border-line-strong transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
-        <div className="px-5 md:px-6 pt-4">
-          <label className="flex items-start gap-3 p-4 rounded-xl border border-line bg-canvas cursor-pointer">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(e) => setConsent(e.target.checked)}
-              className="mt-1 w-4 h-4 accent-[#1B3B2B]"
-            />
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-ink leading-snug">
-                Allow Coach to read my scans, skin/hair audit, routines &amp; activity logs
-              </span>
-              <span className="flex flex-wrap gap-1.5 mt-2 font-mono text-sm text-ink-soft">
-                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.scans} scans</span>
-                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.routines} routines</span>
-                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.timerLogs} timer logs</span>
-                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.checkIns} check-ins</span>
-              </span>
-            </span>
-          </label>
-        </div>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <button
+              onClick={startNewChat}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Chat
+            </button>
+            <button
+              onClick={() => setShowChats((v) => !v)}
+              aria-expanded={showChats}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+            >
+              <MessageSquare className="w-3.5 h-3.5" /> Saved Chats
+              <span className="text-bronze tabular">{allThreads.length}</span>
+            </button>
+            <button
+              onClick={() => setShowModel((v) => !v)}
+              aria-expanded={showModel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+            >
+              Model <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showModel ? "rotate-180" : ""}`} />
+            </button>
+          </div>
 
-        <div className="px-5 md:px-6 pt-4">
-          <LiveMonitor compact />
-        </div>
-
-        {byok?.key && (
-          <div className="px-5 md:px-6 pt-4">
+          {showModel && byok?.key && (
             <input
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder="Model id"
               aria-label="Model id"
-              className="w-full bg-canvas border border-line rounded-lg px-3 py-2 font-mono text-sm text-ink placeholder:text-ink-soft/60 focus:outline-none focus:border-line-strong"
+              className="mt-3 w-full bg-canvas border border-line rounded-lg px-3 py-2 font-mono text-sm text-ink placeholder:text-ink-soft/60 focus:outline-none focus:border-line-strong"
             />
+          )}
+        </header>
+
+        {showChats && (
+          <div className="border-b border-line max-h-[230px] overflow-y-auto bg-canvas/60">
+            {allThreads.length === 0 ? (
+              <p className="px-5 py-4 text-sm text-ink-soft">No saved chats yet.</p>
+            ) : (
+              allThreads.map((t) => (
+                <div key={t.id} className={`flex items-center gap-2 px-5 py-3 border-b border-line last:border-0 ${activeId === t.id ? "bg-card" : ""}`}>
+                  <button onClick={() => selectThread(t.id)} className="flex-1 text-left min-w-0">
+                    <span className="block text-sm text-ink truncate">{t.title || "Untitled chat"}</span>
+                    <span className="block font-mono text-sm text-ink-soft truncate">
+                      {new Date(t.updatedAt || Date.now()).toLocaleDateString()} · {t.messages?.length || 0} msgs
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => deleteThread(t.id)}
+                    aria-label={`Delete chat ${t.title || "Untitled"}`}
+                    className="w-8 h-8 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 md:px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-5 md:px-6 py-5 space-y-4">
           {messages.length === 0 && !loading && (
-            <div className="text-center py-8">
+            <div className="text-center py-10">
               <Sparkles className="w-6 h-6 text-bronze mx-auto mb-4" />
               <p className="text-sm text-ink-soft leading-relaxed max-w-xs mx-auto">
                 {byok?.key
@@ -316,16 +461,16 @@ export default function ByokCoach({ open, onClose, result = null }) {
           )}
 
           {messages.map((m, i) => {
-            const routine = m.role === "assistant" ? parseRoutine(m.text) : null;
+            const routine = m.role === "assistant" && coachPerms.recommendations ? parseRoutine(m.text) : null;
             return (
               <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                   m.role === "user" ? "bg-forest text-white rounded-tr-sm whitespace-pre-wrap" : "bg-canvas border border-line text-ink rounded-tl-sm"
-                }`}>
+                } ${m.error ? "border-crimson/30" : ""}`}>
                   {m.role === "assistant" ? (
-                    <Markdown>{m.text.replace(/```apply_routine[\s\S]*?```/g, "").trim()}</Markdown>
+                    <Markdown>{String(m.text).replace(/```apply_routine[\s\S]*?```/g, "").trim()}</Markdown>
                   ) : (
-                    m.text.replace(/```apply_routine[\s\S]*?```/g, "").trim()
+                    String(m.text).replace(/```apply_routine[\s\S]*?```/g, "").trim()
                   )}
                   {routine && (applied[i] ? (
                     <Link
@@ -376,6 +521,14 @@ export default function ByokCoach({ open, onClose, result = null }) {
               </button>
             ))}
           </div>
+
+          {allPermissionsOff && (
+            <div className="mb-3 flex items-start gap-2 text-sm text-bronze bg-bronze/5 border border-bronze/25 rounded-xl px-3 py-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              Coach data access is off in Settings - responses won&apos;t use your scans or activity until enabled.
+            </div>
+          )}
+
           <div className="relative">
             <input
               value={input}
