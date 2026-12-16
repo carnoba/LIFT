@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
+import { decodeToken } from "@/lib/permissions";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -33,6 +35,23 @@ export function OPTIONS() {
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const raw = searchParams.get("context");
+  const token = searchParams.get("token");
+
+  if (token) {
+    const payload = decodeToken(token);
+    if (!payload) {
+      return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
+    }
+    return NextResponse.json(
+      {
+        ...payload.c,
+        permissions: payload.p,
+        skill: ELITE_COACH_SKILL,
+        generatedAt: new Date().toISOString(),
+      },
+      { headers: CORS }
+    );
+  }
 
   if (!raw) {
     return NextResponse.json(
@@ -42,7 +61,9 @@ export async function GET(request) {
           "Personal, stateless JSON context for coding agents. The app encodes your scan summary into the URL; nothing is stored on the server.",
         usage: {
           fetch: "GET /api/context?context=<base64url JSON>",
+          fetchWithPermissions: "GET /api/context?token=<L1FT sync key>",
           push: "POST /api/context { context: {...}, routines?: [...], tasks?: [...] }",
+          mcp: "POST /api/mcp (JSON-RPC 2.0, Authorization: Bearer <sync key>)",
         },
         schema: SCHEMA,
         privacy: "No images, API keys, or account data are accepted or stored by this endpoint.",
@@ -73,7 +94,33 @@ export async function POST(request) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400, headers: CORS });
   }
 
-  const { context, routines, tasks } = body || {};
+  const { context, routines, tasks, token } = body || {};
+
+  if (token) {
+    const payload = decodeToken(token);
+    if (!payload) {
+      return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
+    }
+    const merged = {
+      ...payload.c,
+      routines: [
+        ...((payload.c && payload.c.routines) || []),
+        ...(Array.isArray(routines) ? routines : []),
+      ],
+      tasks: [...(Array.isArray(tasks) ? tasks : [])],
+      pushedAt: new Date().toISOString(),
+    };
+    return NextResponse.json(
+      {
+        context: merged,
+        permissions: payload.p,
+        skill: ELITE_COACH_SKILL,
+        note: "Merged in memory only. Persist it by saving this response, or write routines back through the app.",
+      },
+      { headers: CORS }
+    );
+  }
+
   if (!context || typeof context !== "object" || Array.isArray(context)) {
     return NextResponse.json({ error: "A context object is required." }, { status: 400, headers: CORS });
   }

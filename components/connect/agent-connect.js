@@ -2,20 +2,34 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowUpRight, Check, Copy, KeyRound, Link2, Trash2, FileJson } from "lucide-react";
+import { ArrowUpRight, Check, Copy, KeyRound, Link2, Trash2, ShieldCheck, RefreshCw, FileJson, Terminal } from "lucide-react";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal, removeLocal } from "@/lib/local-store";
-import { buildAgentContext, contextUrl } from "@/lib/agent-context";
+import { buildAgentContext } from "@/lib/agent-context";
+import {
+  PERMISSION_DEFS,
+  defaultPermissions,
+  readPermissions,
+  writePermissions,
+  generateToken,
+  readToken,
+  writeToken,
+  clearToken,
+  filterContext,
+} from "@/lib/permissions";
+import { buildMcpConfigs } from "@/lib/mcp-config";
+import { buildUserContext } from "@/lib/user-context";
+import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, query, where, doc, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 
 const PROVIDERS = ["OpenAI", "Anthropic", "DeepSeek", "OpenRouter"];
 
-const AGENTS = [
-  { name: "ChatGPT", url: "https://chatgpt.com/", note: "Paste the context or use the prefilled link." },
-  { name: "Claude", url: "https://claude.ai/new", note: "Long-context friendly. Great for routine planning." },
-  { name: "DeepSeek", url: "https://chat.deepseek.com/", note: "Copy the markdown, then paste it in." },
-  { name: "OpenCode", url: "https://opencode.ai/", note: "Fetch /api/context from your terminal." },
+const AI_TARGETS = [
+  { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/", supportsPrompt: true },
+  { id: "claude", name: "Claude", url: "https://claude.ai/new", supportsPrompt: true },
+  { id: "deepseek", name: "DeepSeek", url: "https://chat.deepseek.com/", supportsPrompt: false },
+  { id: "gemini", name: "Gemini", url: "https://gemini.google.com/app", supportsPrompt: false },
 ];
 
 const copyText = async (text) => {
@@ -39,18 +53,22 @@ export default function AgentConnect() {
   const [saved, setSaved] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [origin, setOrigin] = useState("");
+  const [permissions, setPermissions] = useState(defaultPermissions);
+  const [token, setToken] = useState(null);
+  const [mcpTab, setMcpTab] = useState("claude-code");
 
   useEffect(() => {
     setMounted(true);
     setOrigin(window.location.origin);
+    setGoal(readLocal("goal", "Structure"));
+    setPermissions(readPermissions());
+    setToken(readToken());
+    setByok(readLocal("byok", null));
+    setScans(readLocal("scans", []));
+    setRoutines(readLocal("habits", []));
   }, []);
 
   useEffect(() => {
-    setGoal(readLocal("goal", "Structure"));
-    setScans(readLocal("scans", []));
-    setRoutines(readLocal("habits", []));
-    setByok(readLocal("byok", null));
-
     if (!user) return;
     (async () => {
       try {
@@ -58,11 +76,7 @@ export default function AgentConnect() {
           getDocs(query(collection(db, "scans"), where("userId", "==", user.uid))),
           getDocs(query(collection(db, `users/${user.uid}/habits`))),
         ]);
-        const remoteScans = scanSnap.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-          _sort: d.data().timestamp?.toDate ? d.data().timestamp.toDate().getTime() : d.data().timestamp || 0,
-        })).sort((a, b) => b._sort - a._sort);
+        const remoteScans = scanSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
         if (remoteScans.length) setScans(remoteScans);
         setRoutines(habitSnap.docs.map((d) => d.data()));
       } catch (e) {
@@ -71,44 +85,84 @@ export default function AgentConnect() {
     })();
   }, [user]);
 
-  const latest = useMemo(() => {
-    const list = [...scans].sort((a, b) => {
-      const at = a._sortDate || a._sort || (a.timestamp?.toDate ? a.timestamp.toDate().getTime() : a.timestamp) || 0;
-      const bt = b._sortDate || b._sort || (b.timestamp?.toDate ? b.timestamp.toDate().getTime() : b.timestamp) || 0;
-      return bt - at;
-    });
-    return list[0] || null;
-  }, [scans]);
+  const userContext = useMemo(() => buildUserContext(scans, routines), [scans, routines]);
 
-  const { context, markdown } = useMemo(
-    () => mounted
-      ? buildAgentContext({ scan: latest, goal, routines })
-      : { context: null, markdown: "Loading context..." },
-    [mounted, latest, goal, routines]
+  const markdown = useMemo(() => {
+    if (!mounted) return "Loading context...";
+    const raw = scans[0] || null;
+    return buildAgentContext({ scan: raw, goal, routines }).markdown;
+  }, [mounted, scans, goal, routines]);
+
+  const syncUrl = origin && token ? `${origin}/api/context?token=${token}` : "";
+
+  const configs = useMemo(
+    () => buildMcpConfigs(origin || "http://localhost:3000", token || "GENERATE_A_SYNC_KEY_FIRST"),
+    [origin, token]
   );
+  const activeConfig = configs.find((c) => c.id === mcpTab) || configs[0];
 
-  const endpoint = useMemo(() => {
-    if (!origin || !context) return "/api/context";
-    return contextUrl(origin, context);
-  }, [origin, context]);
+  const directPrompt = useMemo(() => {
+    const permitted = filterContext(userContext, permissions);
+    return [
+      ELITE_COACH_SKILL,
+      "",
+      "## Permitted L1FT data",
+      "```json",
+      JSON.stringify(permitted, null, 2),
+      "```",
+      "",
+      "## Live sync",
+      syncUrl || "Generate a sync key in L1FT Connect to enable live sync.",
+    ].join("\n");
+  }, [userContext, permissions, syncUrl]);
 
   const flash = (key) => {
     setCopied(key);
     setTimeout(() => setCopied(""), 1600);
   };
 
-  const copyContext = async () => {
-    if (await copyText(markdown)) flash("md");
+  const regenerate = (perms = permissions) => {
+    const next = generateToken(perms, userContext);
+    setToken(next);
+    writeToken(next);
+    if (user) {
+      setDoc(
+        doc(db, `users/${user.uid}/settings`, "connection"),
+        { token: next, permissions: perms, updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch((e) => console.error("Token save error:", e));
+    }
+    return next;
   };
 
-  const launch = async (agent) => {
-    const prompt = encodeURIComponent(markdown);
-    if (agent.name === "ChatGPT") window.open(`https://chatgpt.com/?q=${prompt}`, "_blank", "noopener");
-    else if (agent.name === "Claude") window.open(`https://claude.ai/new?q=${prompt}`, "_blank", "noopener");
-    else {
-      await copyText(markdown);
-      window.open(agent.url, "_blank", "noopener");
+  const togglePermission = (key) => {
+    const def = PERMISSION_DEFS.find((p) => p.key === key);
+    if (def?.required) return;
+    const next = { ...permissions, [key]: !permissions[key] };
+    setPermissions(next);
+    writePermissions(next);
+    if (token) regenerate(next);
+  };
+
+  const revoke = async () => {
+    if (token) {
+      try {
+        await fetch("/api/mcp", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      } catch {}
     }
+    clearToken();
+    setToken(null);
+    if (user) deleteDoc(doc(db, `users/${user.uid}/settings`, "connection")).catch(() => {});
+  };
+
+  const launchAI = async (target) => {
+    if (target.supportsPrompt && directPrompt.length < 7000) {
+      window.open(`${target.url}?q=${encodeURIComponent(directPrompt)}`, "_blank", "noopener");
+      return;
+    }
+    const ok = await copyText(directPrompt);
+    window.open(target.url, "_blank", "noopener");
+    flash(ok ? `copied-${target.id}` : "");
   };
 
   const saveKey = (e) => {
@@ -130,68 +184,172 @@ export default function AgentConnect() {
   return (
     <div className="w-full max-w-6xl mx-auto">
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-        <div className="border-b border-line pb-8 mb-12">
+        <div className="border-b border-line pb-8 mb-10">
           <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-3">Agent Connect</p>
           <h1 className="font-display text-4xl md:text-6xl text-ink tracking-[-0.02em] leading-[0.98]">
-            Take your analysis <span className="italic text-bronze">anywhere.</span>
+            Connect with your <span className="italic text-bronze">personal AI.</span>
           </h1>
           <p className="text-ink-soft text-base mt-4 max-w-2xl leading-relaxed">
-            L1FT has no built-in chatbot. Export clean context to the agent you already
-            trust, or let your coding agent pull it from a personal JSON endpoint.
+            One sync key, granular permissions, and a real MCP server. Your coach skill loads
+            automatically in Claude, OpenCode, Cursor, Windsurf and any agent that speaks MCP.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Context card */}
-          <div className="lg:col-span-7 bg-card border border-line rounded-2xl p-6 md:p-8">
-            <div className="flex items-center justify-between mb-5">
-              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Generated context</p>
-              <span className="font-mono text-sm text-bronze tabular">{latest ? "1 scan" : "no scan"}</span>
+        {/* Permissions + key */}
+        <section className="bg-card border border-line rounded-2xl p-6 md:p-8 mb-5" aria-label="Data permissions">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-5 mb-5">
+            <div>
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-2">Connection permissions</p>
+              <h2 className="font-display text-2xl text-ink tracking-[-0.01em]">You decide what agents can read.</h2>
             </div>
-            <pre className="bg-canvas border border-line rounded-xl p-5 overflow-x-auto font-mono text-sm leading-relaxed text-ink whitespace-pre-wrap max-h-[320px]">
-              {markdown}
-            </pre>
-            <div className="flex flex-wrap gap-2 mt-5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={copyContext}
+                onClick={() => regenerate()}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
               >
-                {copied === "md" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied === "md" ? "Copied" : "Copy Context Markdown"}
+                <RefreshCw className="w-3.5 h-3.5" /> {token ? "Regenerate key" : "Generate sync key"}
               </button>
-              <button
-                onClick={async () => { if (await copyText(endpoint)) flash("url"); }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
-              >
-                {copied === "url" ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                {copied === "url" ? "Copied" : "Copy Context URL"}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-6">
-              {AGENTS.map((a) => (
+              {token && (
                 <button
-                  key={a.name}
-                  onClick={() => launch(a)}
-                  title={a.note}
-                  className="group flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border border-line bg-canvas text-left hover:border-line-strong transition-colors"
+                  onClick={revoke}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-crimson/30 text-crimson font-mono text-sm uppercase tracking-[0.06em] hover:bg-crimson/5 transition-colors"
                 >
-                  <span className="font-mono text-sm text-ink truncate">{a.name}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-bronze shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                  <Trash2 className="w-3.5 h-3.5" /> Revoke
                 </button>
-              ))}
+              )}
             </div>
           </div>
 
-          {/* BYOK */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10">
+            {PERMISSION_DEFS.map((perm) => (
+              <label key={perm.key} className="flex items-start gap-3 py-3 border-b border-line last:border-0 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!!permissions[perm.key]}
+                  disabled={perm.required}
+                  onChange={() => togglePermission(perm.key)}
+                  className="mt-1 w-4 h-4 accent-[#1B3B2B]"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-ink">
+                    {perm.label}
+                    {perm.required && <span className="ml-2 font-mono text-sm text-ink-soft">required</span>}
+                  </span>
+                  <span className="block text-sm text-ink-soft mt-0.5 leading-relaxed">{perm.detail}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3 border-t border-line pt-5">
+            <ShieldCheck className="w-4 h-4 text-bronze shrink-0" />
+            <p className="text-sm text-ink-soft flex-1">
+              Raw photos are never exposed to agents. {token ? "Sync key active - keep it private." : "Generate a key to connect an agent."}
+            </p>
+            {token && (
+              <button
+                onClick={async () => { if (await copyText(token)) flash("token"); }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+              >
+                {copied === "token" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied === "token" ? "Copied" : "Copy sync key"}
+              </button>
+            )}
+          </div>
+          {token && (
+            <p className="mt-3 font-mono text-sm text-ink-soft break-all bg-canvas border border-line rounded-lg px-3 py-2">
+              {token.slice(0, 48)}…{token.slice(-20)}
+            </p>
+          )}
+        </section>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* MCP configs */}
+          <section className="lg:col-span-7 bg-card border border-line rounded-2xl p-6 md:p-8">
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-2">MCP server</p>
+                <h2 className="font-display text-2xl text-ink tracking-[-0.01em]">One-click configs</h2>
+              </div>
+              <Terminal className="w-5 h-5 text-bronze" />
+            </div>
+
+            <div className="flex flex-wrap gap-2 mb-5">
+              {configs.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setMcpTab(c.id)}
+                  aria-pressed={mcpTab === c.id}
+                  className={`px-3.5 py-2 rounded-full font-mono text-sm border transition-colors ${
+                    mcpTab === c.id ? "bg-forest text-white border-forest" : "bg-canvas text-ink-soft border-line hover:border-line-strong"
+                  }`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <p className="font-mono text-sm text-ink-soft">{activeConfig.file}</p>
+              <button
+                onClick={async () => { if (await copyText(JSON.stringify(activeConfig.config, null, 2))) flash("config"); }}
+                className="inline-flex items-center gap-2 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink"
+              >
+                {copied === "config" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied === "config" ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <pre className="bg-canvas border border-line rounded-xl p-5 font-mono text-sm leading-relaxed text-ink overflow-auto max-h-[300px]">
+              {JSON.stringify(activeConfig.config, null, 2)}
+            </pre>
+
+            <div className="mt-5 border-t border-line pt-5">
+              <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2">Or from the terminal</p>
+              <code className="block bg-canvas border border-line rounded-lg p-3 font-mono text-sm break-all text-ink">
+                claude mcp add --transport http l1ft {origin || "http://localhost:3000"}/api/mcp --header &quot;Authorization: Bearer &lt;sync-key&gt;&quot;
+              </code>
+            </div>
+          </section>
+
+          {/* Direct AI + BYOK */}
           <div className="lg:col-span-5 flex flex-col gap-5">
-            <div className="bg-card border border-line rounded-2xl p-6 md:p-8">
+            <section className="bg-card border border-line rounded-2xl p-6 md:p-8">
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-2">Direct connect</p>
+              <h2 className="font-display text-2xl text-ink tracking-[-0.01em] mb-4">Open in your AI</h2>
+              <p className="text-sm text-ink-soft leading-relaxed mb-5">
+                Bundles the Elite Coach Skill, your permitted data and the live sync URL.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {AI_TARGETS.map((a) => (
+                  <button
+                    key={a.id}
+                    onClick={() => launchAI(a)}
+                    className="group flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border border-line bg-canvas text-left hover:border-line-strong transition-colors"
+                  >
+                    <span className="font-mono text-sm text-ink truncate">{a.name}</span>
+                    {copied === `copied-${a.id}` ? <Check className="w-3.5 h-3.5 text-forest" /> : <ArrowUpRight className="w-3.5 h-3.5 text-bronze group-hover:translate-x-0.5 transition-transform" />}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={async () => { if (await copyText(directPrompt)) flash("prompt"); }}
+                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+              >
+                {copied === "prompt" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied === "prompt" ? "Copied" : "Copy full prompt"}
+              </button>
+              <p className="text-sm text-ink-soft mt-3 leading-relaxed">
+                DeepSeek and Gemini have no prompt parameter, so the prompt is copied first.
+              </p>
+            </section>
+
+            <section className="bg-card border border-line rounded-2xl p-6 md:p-8">
               <div className="flex items-center gap-2 mb-2">
                 <KeyRound className="w-4 h-4 text-bronze" />
                 <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Optional BYOK</p>
               </div>
-              <p className="text-sm text-ink-soft leading-relaxed mb-5">
-                Save your own key for custom agent flows. It stays in this browser only.
+              <p className="text-sm text-ink-soft leading-relaxed mb-4">
+                In-app coaching with your own key. Stored only in this browser.
               </p>
               <form onSubmit={saveKey} className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
@@ -234,50 +392,45 @@ export default function AgentConnect() {
                   </button>
                 </div>
               )}
-            </div>
-
-            <div className="bg-forest text-white rounded-2xl p-6 md:p-8">
-              <div className="flex items-center gap-2 mb-2">
-                <FileJson className="w-4 h-4 text-white/70" />
-                <p className="font-mono text-sm uppercase tracking-[0.08em] text-white/70">Personal endpoint</p>
-              </div>
-              <p className="text-sm text-white/75 leading-relaxed mb-4">
-                Agents can fetch your context as JSON. Nothing is stored server-side.
-              </p>
-              <code className="block bg-black/20 rounded-lg p-3 font-mono text-sm break-all text-white/90">
-                GET /api/context?context=&lt;encoded&gt;
-              </code>
-            </div>
+            </section>
           </div>
 
-          {/* Usage */}
-          <div className="lg:col-span-12 bg-card border border-line rounded-2xl p-6 md:p-8">
+          {/* Endpoint docs */}
+          <section className="lg:col-span-12 bg-card border border-line rounded-2xl p-6 md:p-8">
             <div className="flex items-end justify-between gap-4 border-b border-line pb-5 mb-5">
               <div>
                 <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-2">For coding agents</p>
-                <h2 className="font-display text-2xl md:text-3xl text-ink tracking-[-0.01em]">Fetch once, push routines back.</h2>
+                <h2 className="font-display text-2xl md:text-3xl text-ink tracking-[-0.01em]">Fetch context, push routines back.</h2>
               </div>
-              <span className="hidden md:block font-mono text-sm text-bronze">MCP-ready JSON</span>
+              <span className="hidden md:block font-mono text-sm text-bronze">JSON + MCP</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2">Fetch context</p>
-                <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink overflow-x-auto whitespace-pre-wrap break-all">{`curl "${endpoint}"`}</pre>
+                <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2 flex items-center gap-2"><Link2 className="w-3.5 h-3.5" /> Fetch with your key</p>
+                <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink overflow-x-auto whitespace-pre-wrap break-all">{`curl "${syncUrl || `${origin || "http://localhost:3000"}/api/context?token=<sync-key>`}"`}</pre>
               </div>
               <div>
-                <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2">Push a routine</p>
+                <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2 flex items-center gap-2"><FileJson className="w-3.5 h-3.5" /> Push a routine</p>
                 <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink overflow-x-auto whitespace-pre-wrap">{`curl -X POST ${origin || "http://localhost:3000"}/api/context \\
   -H "Content-Type: application/json" \\
-  -d '{"context":{"app":"L1FT"},
+  -d '{"token":"<sync-key>",
        "routines":[{"name":"Neck reset","days":7}]}'`}</pre>
               </div>
             </div>
             <p className="text-sm text-ink-soft mt-4 leading-relaxed">
-              Works in Claude Code, OpenCode, Cursor or any tool that can run a shell command.
-              The endpoint is stateless: it merges what you send and returns it, so nothing
-              personal lives on the server.
+              The Elite Coach Skill is served at <code className="font-mono">/SKILL.md</code>, through the MCP prompt
+              <code className="font-mono"> elite-coach-skill</code> and the <code className="font-mono">l1ft://skill/elite-coach</code> resource.
+              Tokens are stateless and carry only the slices you allowed; revoking rotates access on the running server.
             </p>
-          </div>
+            <details className="mt-4">
+              <summary className="cursor-pointer font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink">
+                Preview context markdown
+              </summary>
+              <pre className="mt-3 bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink whitespace-pre-wrap max-h-[260px] overflow-y-auto">
+                {markdown}
+              </pre>
+            </details>
+          </section>
         </div>
       </motion.div>
     </div>

@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { buildAgentContext } from "@/lib/agent-context";
+import QuickConnect from "@/components/connect/quick-connect";
 import { readLocal } from "@/lib/local-store";
 
 const ShareCard = dynamic(() => import("./share-card"), { ssr: false });
@@ -70,6 +71,7 @@ function LandmarkGlow({ image, result, isSticky = false }) {
 export default function ResultsView({ result, image, onReset }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [exportMarkdown, setExportMarkdown] = useState("");
   const [copied, setCopied] = useState(false);
   const [showStickyPreview, setShowStickyPreview] = useState(false);
@@ -168,6 +170,12 @@ export default function ResultsView({ result, image, onReset }) {
             <RefreshCcw className="w-3.5 h-3.5" /> New scan
           </button>
           <button
+            onClick={() => setConnectOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
+          >
+            Connect
+          </button>
+          <button
             onClick={openExport}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
           >
@@ -181,6 +189,8 @@ export default function ResultsView({ result, image, onReset }) {
           </button>
         </div>
       </motion.div>
+
+      <QuickConnect open={connectOpen} onClose={() => setConnectOpen(false)} result={result} />
 
       <AnimatePresence>
         {exportOpen && (
