@@ -9,8 +9,9 @@ const archetypeOf = (scan) => scan.analysis?.aesthetic_profile?.archetype || sca
 
 export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan }) {
   const [filter, setFilter] = useState("All");
-  const archetypes = [...new Set((scans || []).map(archetypeOf))];
-  const shown = filter === "All" ? scans : (scans || []).filter((s) => archetypeOf(s) === filter);
+  const uniqueScans = [...new Map((scans || []).map((s) => [s.id || `local-${s.timestamp}`, s])).values()];
+  const archetypes = [...new Set(uniqueScans.map(archetypeOf))];
+  const shown = filter === "All" ? uniqueScans : uniqueScans.filter((s) => archetypeOf(s) === filter);
   const fmtDate = (ts) => {
     const d = ts?.toDate ? ts.toDate() : new Date(ts);
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });

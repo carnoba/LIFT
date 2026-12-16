@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { decodeToken } from "@/lib/permissions";
-import { syncStore, revokedTokens } from "@/lib/server-sync";
+import { syncStore, revokedTokens, persistSync } from "@/lib/server-sync";
 
 export async function POST(request) {
   let body;
@@ -33,6 +33,7 @@ export async function POST(request) {
   }
   entry.updatedAt = Date.now();
   store.set(payload.n, entry);
+  persistSync();
 
   return NextResponse.json({
     ok: true,

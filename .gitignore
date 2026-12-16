@@ -42,3 +42,6 @@ next-env.d.ts
 # large local vision assets (npm run vision:assets)
 /public/mediapipe
 /public/models
+
+# local MCP sync store
+.l1ft-sync-store.json

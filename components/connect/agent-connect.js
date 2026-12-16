@@ -20,6 +20,7 @@ import {
 import { buildMcpConfigs } from "@/lib/mcp-config";
 import { buildUserContext } from "@/lib/user-context";
 import { syncNow } from "@/lib/sync-client";
+import ByokCoach from "@/components/coach/byok-coach";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, where, doc, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
@@ -57,6 +58,7 @@ export default function AgentConnect() {
   const [permissions, setPermissions] = useState(defaultPermissions);
   const [token, setToken] = useState(null);
   const [mcpTab, setMcpTab] = useState("claude-code");
+  const [coachOpen, setCoachOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -384,6 +386,12 @@ export default function AgentConnect() {
                   {saved ? "Saved" : "Save key locally"}
                 </button>
               </form>
+              <button
+                onClick={() => setCoachOpen(true)}
+                className="mt-3 w-full py-3 rounded-full border border-forest/30 text-forest font-mono text-sm uppercase tracking-[0.06em] hover:bg-forest/5 transition-colors"
+              >
+                Launch In-App Coach
+              </button>
               {byok?.key && (
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
                   <span className="font-mono text-sm text-ink-soft">
@@ -435,6 +443,7 @@ export default function AgentConnect() {
           </section>
         </div>
       </motion.div>
+      <ByokCoach open={coachOpen} onClose={() => setCoachOpen(false)} />
     </div>
   );
 }

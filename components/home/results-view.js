@@ -8,11 +8,12 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { buildAgentContext } from "@/lib/agent-context";
 import QuickConnect from "@/components/connect/quick-connect";
+import ByokCoach from "@/components/coach/byok-coach";
 import { readLocal } from "@/lib/local-store";
 
 const ShareCard = dynamic(() => import("./share-card"), { ssr: false });
 
-function MetricRow({ label, status, display, bar = 0 }) {
+function MetricRow({ label, status, display, bar = 0, note }) {
   const width = Math.max(0, Math.min(100, bar));
   return (
     <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="py-4 border-b border-line last:border-0">
@@ -31,6 +32,7 @@ function MetricRow({ label, status, display, bar = 0 }) {
           className="absolute inset-y-0 left-0 bg-bronze"
         />
       </div>
+      {note && <p className="text-sm text-ink-soft mt-2 leading-relaxed">{note}</p>}
     </motion.div>
   );
 }
@@ -72,6 +74,7 @@ export default function ResultsView({ result, image, onReset }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [coachOpen, setCoachOpen] = useState(false);
   const [exportMarkdown, setExportMarkdown] = useState("");
   const [copied, setCopied] = useState(false);
   const [showStickyPreview, setShowStickyPreview] = useState(false);
@@ -176,6 +179,12 @@ export default function ResultsView({ result, image, onReset }) {
             Connect
           </button>
           <button
+            onClick={() => setCoachOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
+          >
+            Ask Coach
+          </button>
+          <button
             onClick={openExport}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
           >
@@ -191,6 +200,7 @@ export default function ResultsView({ result, image, onReset }) {
       </motion.div>
 
       <QuickConnect open={connectOpen} onClose={() => setConnectOpen(false)} result={result} />
+      <ByokCoach open={coachOpen} onClose={() => setCoachOpen(false)} result={result} />
 
       <AnimatePresence>
         {exportOpen && (
@@ -286,7 +296,7 @@ export default function ResultsView({ result, image, onReset }) {
               <p className="font-mono text-sm text-ink-soft tabular">index <span className="text-bronze ml-2">{overall}</span></p>
             </div>
             {rows.map((m) => (
-              <MetricRow key={m.key} label={m.label} status={m.status} display={m.display} bar={m.bar} />
+              <MetricRow key={m.key} label={m.label} status={m.status} display={m.display} bar={m.bar} note={m.note} />
             ))}
           </motion.div>
         </div>

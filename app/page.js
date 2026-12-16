@@ -18,14 +18,15 @@ import UploadModal from "@/components/home/upload-modal";
 import ResultsView from "@/components/home/results-view";
 import GalleryView from "@/components/home/gallery-view";
 import FAQ from "@/components/home/faq";
-import { readLocal, writeLocal } from "@/lib/local-store";
+import { readLocal, localScans, saveLocalScans } from "@/lib/local-store";
 import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
+import { deepClean } from "@/lib/deep-clean";
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
 
-const makeThumbnail = (dataUrl, max = 480, quality = 0.6) =>
+const renderThumb = (dataUrl, max, quality) =>
   new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -39,6 +40,31 @@ const makeThumbnail = (dataUrl, max = 480, quality = 0.6) =>
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+
+// Keeps the Gallery thumbnail comfortably under Firestore's 1 MB doc limit.
+const makeThumbnail = async (dataUrl, max = 480, maxBytes = 250 * 1024) => {
+  let dim = max;
+  let quality = 0.7;
+  let out = await renderThumb(dataUrl, dim, quality);
+  for (let i = 0; i < 7 && out.length * 0.75 > maxBytes; i++) {
+    quality = Math.max(0.35, quality - 0.08);
+    if (i >= 3) dim = Math.max(240, Math.round(dim * 0.8));
+    out = await renderThumb(dataUrl, dim, quality);
+  }
+  return out;
+};
+
+const sortTime = (s) => s._sortDate || (typeof s.timestamp === "number" ? s.timestamp : 0);
+
+// Deduplicates Firestore and local mirror copies by scan id.
+const mergeScans = (primary = [], secondary = []) => {
+  const map = new Map();
+  for (const scan of [...secondary, ...primary]) {
+    const key = scan.id || `local-${scan.timestamp}`;
+    map.set(key, { ...(map.get(key) || {}), ...scan });
+  }
+  return [...map.values()].sort((a, b) => sortTime(b) - sortTime(a));
+};
 
 export default function Home() {
   const { setUser, setStatus } = useSessionStore();
@@ -77,7 +103,7 @@ export default function Home() {
       } else {
         setUser(null);
         setStatus("unauthenticated");
-        setScans(readLocal("scans", []));
+        setScans(localScans(null));
       }
       clearTimeout(loopKill);
       setAuthReady(true);
@@ -91,6 +117,7 @@ export default function Home() {
   }, []);
 
   async function fetchScans(uid) {
+    const local = localScans(uid);
     try {
       if (uid) {
         const q = query(collection(db, "scans"), where("userId", "==", uid));
@@ -100,27 +127,32 @@ export default function Home() {
           ...d.data(),
           _sortDate: d.data().timestamp?.toDate ? d.data().timestamp.toDate().getTime() : d.data().timestamp || Date.now(),
         }));
-        fbScans.sort((a, b) => b._sortDate - a._sortDate);
-        setScans(fbScans);
+        setScans(mergeScans(fbScans, local));
+      } else {
+        setScans(local);
       }
     } catch (e) {
-      console.error("Fetch scans error:", e);
+      console.error("Fetch scans error:", e?.code || e?.message);
+      setScans(local);
     }
   }
 
   const handleDeleteScan = async (scan) => {
+    const uid = user?.uid || null;
     try {
-      if (scan.id && user) await deleteDoc(doc(db, "scans", scan.id));
+      if (scan.id && user && !String(scan.id).startsWith("local-")) {
+        await deleteDoc(doc(db, "scans", scan.id));
+      }
       const next = scans.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
       setScans(next);
-      if (!user) writeLocal("scans", next);
+      saveLocalScans(uid, localScans(uid).filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp));
       const syncToken = readToken();
       if (syncToken) {
         const ctx = buildUserContext(next, readLocal("habits", []));
         syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
       }
     } catch (e) {
-      console.error("Delete error:", e);
+      console.error("Delete error:", e?.code || e?.message);
     }
   };
 
@@ -228,16 +260,16 @@ export default function Home() {
         clearTimeout(aiTimeout);
       }
 
-      try {
-        const thumbData = await makeThumbnail(compressedData);
-        const timestamp = Date.now();
-        const newScan = { userId: user?.uid || "guest", image: thumbData, analysis, timestamp, _sortDate: timestamp };
-        let nextScans;
-        if (user) {
-          const docRef = await addDoc(collection(db, "scans"), { ...newScan, timestamp: serverTimestamp() });
-          const saved = { ...newScan, id: docRef.id };
-          nextScans = [saved, ...scans];
-          setScans(nextScans);
+      const thumbData = await makeThumbnail(compressedData);
+      const timestamp = Date.now();
+      const uid = user?.uid || null;
+      const newScan = { userId: user?.uid || "guest", image: thumbData, analysis, timestamp, _sortDate: timestamp };
+      let saved = { ...newScan, id: `local-${timestamp}` };
+
+      if (user) {
+        try {
+          const docRef = await addDoc(collection(db, "scans"), deepClean({ ...newScan, timestamp: serverTimestamp() }));
+          saved = { ...newScan, id: docRef.id };
           try {
             const uref = doc(db, "users", user.uid);
             const userSnap = await getDoc(uref);
@@ -245,19 +277,21 @@ export default function Home() {
           } catch (profileErr) {
             console.warn("Profile count skipped:", profileErr?.code || profileErr?.message);
           }
-        } else {
-          nextScans = [newScan, ...readLocal("scans", [])];
-          writeLocal("scans", nextScans);
-          setScans(nextScans);
+        } catch (fbErr) {
+          console.error("Firestore scan save failed:", fbErr?.code, fbErr?.message);
+          setSaveNotice("Saved to this device. Cloud sync is unavailable right now.");
         }
-        const syncToken = readToken();
-        if (syncToken) {
-          const ctx = buildUserContext(nextScans, readLocal("habits", []));
-          syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
-        }
-      } catch (saveErr) {
-        console.error("Scan save failed:", saveErr?.code || saveErr?.name, saveErr?.message);
-        setSaveNotice("Analysis is ready, but it could not be saved to the Gallery. You can still review the report below.");
+      }
+
+      // Always mirror locally: the Gallery never loses a scan.
+      saveLocalScans(uid, mergeScans([saved], localScans(uid)));
+      const nextScans = mergeScans([saved], scans);
+      setScans(nextScans);
+
+      const syncToken = readToken();
+      if (syncToken) {
+        const ctx = buildUserContext(nextScans, readLocal("habits", []));
+        syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
       }
     } catch (e) {
       console.error("handleUpload failed:", e?.name, e?.code, e?.message);

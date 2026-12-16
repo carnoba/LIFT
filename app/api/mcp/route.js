@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
-import { syncStore, revokedTokens } from "@/lib/server-sync";
+import { syncStore, revokedTokens, persistSync } from "@/lib/server-sync";
 
 
 const CORS = {
@@ -19,7 +19,7 @@ const rpcError = (id, code, message) =>
 
 const toolResult = (payload, isError = false) => ({
   content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }],
-  ...(typeof payload === "object" && !isError ? { structuredContent: payload } : {}),
+  ...(payload && typeof payload === "object" && !Array.isArray(payload) && !isError ? { structuredContent: payload } : {}),
   isError,
 });
 
@@ -105,6 +105,7 @@ export async function DELETE(request) {
   if (!payload) return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
   revokedTokens().add(payload.n);
   syncStore().delete(payload.n);
+  persistSync();
   return new NextResponse(null, { status: 204, headers: CORS });
 }
 
@@ -169,6 +170,7 @@ export async function POST(request) {
       const log = { routine: args.routine, minutes: args.minutes ?? null, note: args.note ?? "", at: new Date().toISOString() };
       entry.context.routineLogs = [...(entry.context.routineLogs || []), log];
       entry.updatedAt = Date.now();
+      persistSync();
       return json(id, toolResult({ logged: log, sessionLogs: entry.context.routineLogs.length }));
     }
     if (name === "create_routine") {
@@ -183,6 +185,7 @@ export async function POST(request) {
       };
       entry.context.routines = [...(entry.context.routines || []), routine];
       entry.updatedAt = Date.now();
+      persistSync();
       return json(id, toolResult({ created: routine, note: "Synced to this MCP session. Apply it in L1FT to persist." }));
     }
     return rpcError(id, -32602, `Unknown tool: ${name}`);
