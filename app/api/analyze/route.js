@@ -44,6 +44,12 @@ OUTPUT: Return RAW JSON ONLY. No markdown.
 
 export async function POST(request) {
   try {
+    // Optional enrichment: without a key, return instantly so local results render.
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ analysis: null, unavailable: true, reason: "no_api_key" });
+    }
+
     // Rate Limit
     const ip = request.headers.get("x-forwarded-for") || "127.0.0.1";
     const now = Date.now();
@@ -71,14 +77,6 @@ export async function POST(request) {
     let landmarkCtx = "";
     if (landmarks) {
       landmarkCtx = `\n\nLANDMARK CONTEXT (Key Measurements): ${JSON.stringify(landmarks)}`;
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "Gemini API key not configured." },
-        { status: 500 }
-      );
     }
 
     // Ensure it's a valid data URI format before sending

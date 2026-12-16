@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
-import { syncStore } from "@/lib/server-sync";
+import { syncStore, persistSync, resolveTokenState } from "@/lib/server-sync";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -43,14 +43,14 @@ export async function GET(request) {
     if (!payload) {
       return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
     }
-    const live = syncStore().get(payload.n);
+    const state = resolveTokenState(payload);
     return NextResponse.json(
       {
-        ...(live?.context || payload.c),
-        permissions: live?.permissions || payload.p,
+        ...state.context,
+        permissions: state.permissions,
         skill: ELITE_COACH_SKILL,
-        live: !!live,
-        updatedAt: live?.updatedAt ? new Date(live.updatedAt).toISOString() : null,
+        live: state.live,
+        updatedAt: state.updatedAt ? new Date(state.updatedAt).toISOString() : null,
         generatedAt: new Date().toISOString(),
       },
       { headers: CORS }
@@ -105,21 +105,24 @@ export async function POST(request) {
     if (!payload) {
       return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
     }
-    const merged = {
-      ...payload.c,
-      routines: [
-        ...((payload.c && payload.c.routines) || []),
-        ...(Array.isArray(routines) ? routines : []),
-      ],
-      tasks: [...(Array.isArray(tasks) ? tasks : [])],
+    const store = syncStore();
+    const state = resolveTokenState(payload);
+    const entry = store.get(payload.n) || { context: state.context, permissions: state.permissions, updatedAt: Date.now() };
+    entry.context = {
+      ...entry.context,
+      routines: [...(entry.context.routines || []), ...(Array.isArray(routines) ? routines : [])],
+      tasks: [...(entry.context.tasks || []), ...(Array.isArray(tasks) ? tasks : [])],
       pushedAt: new Date().toISOString(),
     };
+    entry.updatedAt = Date.now();
+    store.set(payload.n, entry);
+    persistSync();
     return NextResponse.json(
       {
-        context: merged,
-        permissions: payload.p,
+        context: entry.context,
+        permissions: entry.permissions,
         skill: ELITE_COACH_SKILL,
-        note: "Merged in memory only. Persist it by saving this response, or write routines back through the app.",
+        note: "Merged into this instance's live store. Persist it by saving this response, or write routines back through the app.",
       },
       { headers: CORS }
     );

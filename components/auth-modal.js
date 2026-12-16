@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useUIStore } from "@/lib/store";
 import { auth, googleProvider } from "@/lib/firebase";
@@ -8,10 +8,30 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   setPersistence,
   browserLocalPersistence,
 } from "firebase/auth";
 import { X, Mail, Lock, Loader2, AlertCircle, ArrowRight } from "lucide-react";
+
+const friendlyAuthError = (err) => {
+  switch (err?.code) {
+    case "auth/unauthorized-domain":
+      return "This domain is not authorized for Google sign-in. Add it in Firebase Authentication > Settings > Authorized domains.";
+    case "auth/operation-not-allowed":
+      return "Google sign-in is not enabled for this project. Enable it in Firebase Authentication > Sign-in method.";
+    case "auth/popup-blocked":
+      return "Your browser blocked the sign-in popup. Allow popups and try again.";
+    case "auth/cancelled-popup-request":
+    case "auth/popup-closed-by-user":
+      return "Sign-in was cancelled. Try again.";
+    case "auth/account-exists-with-different-credential":
+      return "This email already uses another sign-in method.";
+    default:
+      return err?.message || "Google sign-in failed.";
+  }
+};
 
 export default function AuthModal() {
   const { authModalOpen, setAuthModalOpen } = useUIStore();
@@ -20,6 +40,18 @@ export default function AuthModal() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Complete a redirect-based Google sign-in when returning from OAuth.
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) setAuthModalOpen(false);
+      })
+      .catch((err) => {
+        console.error("Redirect sign-in error:", err);
+        setError(friendlyAuthError(err));
+      });
+  }, [setAuthModalOpen]);
 
   if (!authModalOpen) return null;
 
@@ -61,11 +93,25 @@ export default function AuthModal() {
       await signInWithPopup(auth, googleProvider);
       setAuthModalOpen(false);
     } catch (err) {
-      console.error(err);
-      if (err.code === "auth/popup-blocked") {
-        setError("Popup blocked. Please allow popups for this site.");
+      console.error("Google popup sign-in failed:", err?.code, err?.message);
+      const popupFallback = [
+        "auth/popup-blocked",
+        "auth/popup-closed-by-user",
+        "auth/cancelled-popup-request",
+        "auth/operation-not-supported-in-this-environment",
+        "auth/web-storage-unsupported",
+      ].includes(err?.code) || /popup|window\.closed/i.test(err?.message || "");
+
+      if (popupFallback) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          console.error("Google redirect sign-in failed:", redirectErr?.code, redirectErr?.message);
+          setError(friendlyAuthError(redirectErr));
+        }
       } else {
-        setError("Google sign-in failed.");
+        setError(friendlyAuthError(err));
       }
     } finally {
       setLoading(false);

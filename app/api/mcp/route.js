@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
-import { syncStore, revokedTokens, persistSync } from "@/lib/server-sync";
+import { syncStore, revokedTokens, persistSync, resolveTokenState } from "@/lib/server-sync";
 
 
 const CORS = {
@@ -79,14 +79,15 @@ function authPayload(request) {
 function liveOf(payload) {
   const store = syncStore();
   if (!store.has(payload.n)) {
+    const state = resolveTokenState(payload);
     store.set(payload.n, {
-      context: { ...(payload.c || {}) },
-      permissions: { ...(payload.p || {}) },
-      updatedAt: Date.now(),
+      context: state.context,
+      permissions: state.permissions,
+      updatedAt: state.updatedAt || Date.now(),
     });
   }
-  const entry = store.get(payload.n);
-  return { perms: entry.permissions || payload.p || {}, ctx: entry.context || {}, entry };
+  const state = resolveTokenState(payload);
+  return { perms: state.permissions, ctx: state.context, entry: store.get(payload.n) };
 }
 
 export function OPTIONS() {
