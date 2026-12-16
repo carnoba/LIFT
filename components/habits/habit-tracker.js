@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, memo } from "react";
 import { useSessionStore, useSyncStore } from "@/lib/store";
 import LiveMonitor from "@/components/routines/live-monitor";
 import { saveCloudRoutine } from "@/lib/cloud-sync";
@@ -51,6 +51,35 @@ import { restoreTrashItem } from "@/lib/trash-restore";
 import { useToastStore } from "@/lib/store";
 import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
+
+// ===== STABLE ORDER + STREAK =====
+const routineTime = (r) => {
+  const v = r.createdAt ?? r.startDate ?? r.timestamp;
+  if (!v) return 0;
+  if (typeof v === "number") return v;
+  if (v.toDate) return v.toDate().getTime();
+  if (v.seconds) return v.seconds * 1000;
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? 0 : t;
+};
+
+// Cards never reorder on toggle: immutable creation time, id as tiebreaker.
+export const sortRoutines = (list = []) =>
+  [...list].sort((a, b) => {
+    const ta = routineTime(a);
+    const tb = routineTime(b);
+    if (ta !== tb) return tb - ta; // newest first, immutable
+    return String(a.id || a.habitName || "").localeCompare(String(b.id || b.habitName || ""));
+  });
+
+const streakFromDates = (dates = []) => {
+  const set = new Set(dates);
+  const d = new Date();
+  if (!set.has(todayKey(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (set.has(todayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+};
 
 // ===== DELETION TOMBSTONES =====
 const TOMBSTONE_KEY = "deletedRoutineIds";
@@ -215,6 +244,206 @@ function FullCalendar({ startDate, relapseLog, currentMonth, onMonthChange }) {
 }
 
 // ===== MAIN TRACKER =====
+const RoutineCard = memo(function RoutineCard({
+  habit,
+  isExpanded,
+  focused,
+  calendarMonth,
+  onMonthChange,
+  publishMsg,
+  onToggle,
+  onCheckIn,
+  onUndo,
+  onDelete,
+  onPublish,
+  onRelapse,
+}) {
+  const doneToday = (habit.completedDates || []).includes(todayKey());
+  const doneCount = Math.min(habit.duration || 28, new Set(habit.completedDates || []).size);
+
+  return (
+ <motion.div
+ key={habit.id}
+ id={`routine-${habit.id}`}
+ layout
+ className={`bg-card border rounded-2xl relative overflow-hidden group hover:shadow-card transition-all shadow-sm ${focused ? "border-bronze ring-2 ring-bronze/30" : "border-line"}`}
+ >
+ <div className="absolute top-0 right-0 w-40 h-40 bg-bronze/[0.10] rounded-full blur-[80px] -mr-20 -mt-20 opacity-30" />
+ 
+<div className="p-5 md:p-7">
+  {/* Compact header */}
+  <div className="flex items-start justify-between gap-4">
+    <button
+      onClick={() => onToggle(habit.id)}
+      aria-expanded={isExpanded}
+      className="flex items-start gap-4 text-left min-w-0 flex-1"
+    >
+      <div className="w-11 h-11 rounded-xl bg-black/[0.04] border border-line flex items-center justify-center text-bronze shrink-0">
+        <Shield className="w-5 h-5" />
+      </div>
+      <div className="min-w-0">
+        <h3 className="text-xl md:text-2xl font-semibold text-ink leading-tight truncate">{habit.habitName}</h3>
+        <div className="flex flex-wrap items-center gap-2 mt-2 font-mono text-sm text-ink-soft">
+          <span className="text-bronze uppercase tracking-[0.06em]">{habit.focus || "Structure"}</span>
+          <span className="px-2 py-0.5 rounded-full border border-line bg-canvas tabular">{doneCount}/{habit.duration || 28} days</span>
+          <span className={`px-2 py-0.5 rounded-full border ${doneToday ? "border-emerald/25 text-emerald bg-emerald/5" : "border-line text-ink-soft"}`}>
+            {doneToday ? "Done today" : "Pending"}
+          </span>
+        </div>
+      </div>
+    </button>
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        onClick={() => onCheckIn(habit)}
+        disabled={doneToday}
+        aria-label={doneToday ? "Already checked in today" : "Quick check-in for today"}
+        title={doneToday ? "Next day unlocks tomorrow" : "Mark today done"}
+        className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${doneToday ? "border-emerald/25 bg-emerald/5 text-emerald cursor-default" : "border-line bg-card text-ink-soft hover:text-forest hover:border-forest/30"}`}
+      >
+        <Check className="w-4 h-4" />
+      </button>
+      <button
+        onClick={() => onDelete(habit)}
+        aria-label={`Delete ${habit.habitName}`}
+        className="w-9 h-9 rounded-lg border border-line bg-card flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors"
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+      <button
+        onClick={() => onToggle(habit.id)}
+        aria-label={isExpanded ? "Collapse routine" : "Expand routine"}
+        className="w-9 h-9 rounded-lg border border-line bg-card flex items-center justify-center text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+      >
+        <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+      </button>
+    </div>
+  </div>
+
+  <AnimatePresence initial={false}>
+    {isExpanded && (
+      <motion.div
+        initial={{ height: 0, opacity: 0 }}
+        animate={{ height: "auto", opacity: 1 }}
+        exit={{ height: 0, opacity: 0 }}
+        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+        className="overflow-hidden"
+      >
+        <div className="pt-6 mt-5 border-t border-line space-y-6">
+          {/* Routine progress + daily lock */}
+          <div className="p-5 rounded-xl border border-line bg-canvas">
+            <div className="flex items-center justify-between mb-3">
+              <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Routine progress</span>
+              <span className="font-mono text-sm text-bronze tabular">{doneCount}/{habit.duration || 28}</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-black/[0.06] overflow-hidden mb-4">
+              <div className="h-full rounded-full bg-forest transition-all duration-700" style={{ width: `${Math.min(100, (doneCount / (habit.duration || 28)) * 100)}%` }} />
+            </div>
+            <div className="flex items-center gap-2 min-h-[48px]">
+              <button
+                onClick={() => onCheckIn(habit)}
+                disabled={doneToday}
+                className={`flex-1 py-3 rounded-lg font-mono text-sm uppercase tracking-[0.06em] transition-colors ${
+                  doneToday
+                    ? "bg-forest text-white cursor-default"
+                    : "bg-card border border-line text-ink hover:border-line-strong"
+                }`}
+              >
+                {doneToday ? "✓ Done Today · Next day unlocks tomorrow" : "Mark today done"}
+              </button>
+              {doneToday && (
+                <button
+                  onClick={() => onUndo(habit.id)}
+                  className="px-4 py-3 rounded-lg border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+                >
+                  Undo
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Tasks & timers */}
+          {(habit.tasks || []).length > 0 && (
+            <div className="space-y-2">
+              <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Tasks &amp; timers</p>
+              {habit.tasks.map((t, i) => (
+                <TaskTimer
+                  key={`${habit.id}-${i}`}
+                  task={t}
+                  done={doneToday}
+                  onFinish={(seconds) => logTimerSession(habit, t, seconds)}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Live streak */}
+          <div className="p-5 md:p-6 bg-[#EFEBE3] rounded-xl relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-24 h-24 bg-bronze/10 rounded-full blur-[40px] -mr-12 -mt-12" />
+            <div className="relative z-10">
+              <span className="text-sm font-semibold text-ink-soft uppercase tracking-[0.08em] block mb-4">Current Streak - Live</span>
+              <LiveTimer lastStartTime={habit.lastStartTime} />
+            </div>
+          </div>
+
+          {/* Stats */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-black/[0.04] rounded-xl p-4 text-center border border-line">
+              <span className="text-2xl font-semibold text-ink block leading-none">{habit.currentStreak}</span>
+              <span className="text-sm font-semibold text-ink-soft uppercase tracking-[0.06em] mt-1 block">Current Days</span>
+            </div>
+            <div className="bg-bronze/[0.10] rounded-xl p-4 text-center border border-bronze/20">
+              <span className="text-2xl font-semibold text-bronze block leading-none">{habit.longestStreak}</span>
+              <span className="text-sm font-semibold text-bronze/80 uppercase tracking-[0.06em] mt-1 block">Best Streak</span>
+            </div>
+            <div className="bg-emerald-50 rounded-xl p-4 text-center border border-emerald-100">
+              <span className="text-2xl font-semibold text-emerald-600 block leading-none">{habit.totalClean}</span>
+              <span className="text-sm font-semibold text-emerald uppercase tracking-[0.06em] mt-1 block">Clean Days</span>
+            </div>
+            <div className="bg-red-50 rounded-xl p-4 text-center border border-red-100">
+              <span className="text-2xl font-semibold text-red-500 block leading-none">{habit.totalRelapses}</span>
+              <span className="text-sm font-semibold text-crimson uppercase tracking-[0.06em] mt-1 block">Setbacks</span>
+            </div>
+          </div>
+
+          {/* Calendar */}
+          <div className="border-t border-line pt-4">
+            <FullCalendar
+              startDate={habit.startDate}
+              relapseLog={habit.relapseLog || []}
+              currentMonth={calendarMonth}
+              onMonthChange={onMonthChange}
+            />
+          </div>
+
+          {/* Publish to community */}
+          <button
+            onClick={() => onPublish(habit)}
+            className="w-full py-4 bg-forest text-white rounded-xl font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+          >
+            <Users className="w-4 h-4" /> Publish to Community
+          </button>
+          {publishMsg && (
+            <p className="text-sm text-ink-soft leading-relaxed">{publishMsg}</p>
+          )}
+
+          {/* Relapse */}
+          <button
+            onClick={() => onRelapse(habit)}
+            className="w-full py-5 bg-card border-2 border-line rounded-2xl text-ink-soft font-semibold text-sm tracking-[0.06em] uppercase hover:bg-red-50 hover:text-red-500 hover:border-red-200 transition-all active:scale-[0.98]"
+          >
+            Report Setback
+          </button>
+        </div>
+      </motion.div>
+    )}
+  </AnimatePresence>
+</div>
+
+ </motion.div>
+  );
+});
+
+
 export default function HabitTracker({ focusRoutine = "" }) {
  const { user } = useSessionStore();
  const showToast = useToastStore((s) => s.showToast);
@@ -230,6 +459,30 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const [deleteModal, setDeleteModal] = useState(null);
  const [expandedRoutineIds, setExpandedRoutineIds] = useState(new Set());
  const [publishMsgs, setPublishMsgs] = useState({});
+ const habitsRef = useRef(habits);
+ habitsRef.current = habits;
+ const opVersionRef = useRef({});
+ const inFlightRef = useRef(new Map());
+ const writeChainRef = useRef(new Map());
+
+ const beginOp = (id) => {
+ const version = (opVersionRef.current[id] || 0) + 1;
+ opVersionRef.current[id] = version;
+ inFlightRef.current.set(id, (inFlightRef.current.get(id) || 0) + 1);
+ return version;
+ };
+ const endOp = (id) => {
+ const n = (inFlightRef.current.get(id) || 1) - 1;
+ if (n <= 0) inFlightRef.current.delete(id);
+ else inFlightRef.current.set(id, n);
+ };
+ // Serializes writes per routine so the last click wins on the server too.
+ const queueWrite = (id, fn) => {
+ const prev = writeChainRef.current.get(id) || Promise.resolve();
+ const next = prev.then(fn).catch((e) => console.warn("Routine write failed:", e?.code || e?.message));
+ writeChainRef.current.set(id, next);
+ return next;
+ };
 
 
  // ===== REALTIME FIREBASE SYNC =====
@@ -257,7 +510,20 @@ export default function HabitTracker({ focusRoutine = "" }) {
  };
  });
  const tombstones = readTombstones();
- setHabits(hList.filter((h) => !tombstones.has(h.id)));
+ setHabits((prev) => {
+ const byId = new Map(prev.map((h) => [h.id, h]));
+ const merged = hList
+ .filter((h) => !tombstones.has(h.id))
+ .map((h) => {
+ // Never let a stale snapshot revert a routine with a write in flight.
+ if (!inFlightRef.current.has(h.id)) return h;
+ const local = byId.get(h.id);
+ return local
+ ? { ...h, completedDates: local.completedDates, days: local.days, currentStreak: local.currentStreak }
+ : h;
+ });
+ return sortRoutines(merged);
+ });
  setLoading(false);
  }, (err) => {
  console.error("Routine listener error:", err?.code, err?.message);
@@ -273,7 +539,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const loadGuest = () => {
  const tombstones = readTombstones();
  const stored = readLocal("habits", []).filter((h) => !tombstones.has(h.id));
- setHabits(stored.map(decorateHabit));
+ setHabits(sortRoutines(stored.map(decorateHabit)));
  setLoading(false);
  };
  loadGuest();
@@ -468,57 +734,44 @@ export default function HabitTracker({ focusRoutine = "" }) {
  }
  };
 
- const handleCheckInToday = async (habit) => {
+ const handleCheckInToday = useCallback((habit) => {
  const key = todayKey();
- const completedDates = [...new Set(habit.completedDates || [])];
- // Hard daily lock: one calendar day per date, no undo.
- if (completedDates.includes(key)) return;
- const nextDates = [...completedDates, key];
-
- if (user) {
- try {
- await updateDoc(doc(db, `users/${user.uid}/routines`, habit.id), { completedDates: arrayUnion(key) });
- showToast("Checked in today", () => undoCheckIn(habit.id));
- } catch (err) {
- console.error("Check-in failed:", err?.code || err?.message);
- }
- return;
- }
- const next = habits.map((h) => h.id === habit.id ? { ...h, completedDates: nextDates } : h);
+ const current = habitsRef.current.find((h) => h.id === habit.id);
+ if (!current || [...new Set(current.completedDates || [])].includes(key)) return;
+ const dates = [...new Set([...(current.completedDates || []), key])];
+ const patch = { completedDates: dates, days: dates.length, currentStreak: streakFromDates(dates) };
+ const next = sortRoutines(habitsRef.current.map((h) => (h.id === habit.id ? { ...h, ...patch } : h)));
  setHabits(next);
  persistGuestHabits(next);
  showToast("Checked in today", () => undoCheckIn(habit.id));
- };
 
- const streakFromDates = (dates) => {
- const set = new Set(dates);
- const d = new Date();
- if (!set.has(todayKey(d))) d.setDate(d.getDate() - 1);
- let n = 0;
- while (set.has(todayKey(d))) { n++; d.setDate(d.getDate() - 1); }
- return n;
- };
+ if (!user) return;
+ beginOp(habit.id);
+ queueWrite(habit.id, async () => {
+ await updateDoc(doc(db, `users/${user.uid}/routines`, habit.id), { completedDates: arrayUnion(key) });
+ }).finally(() => endOp(habit.id));
+ }, [user, showToast]);
 
- const undoCheckIn = async (habitId) => {
+const undoCheckIn = useCallback((habitId) => {
  const key = todayKey();
- const habit = habits.find((h) => h.id === habitId);
- const dates = [...new Set((habit?.completedDates || []).filter((d) => d !== key))];
+ const current = habitsRef.current.find((h) => h.id === habitId);
+ if (!current) return;
+ const dates = [...new Set((current.completedDates || []).filter((d) => d !== key))];
  const streak = streakFromDates(dates);
  // Strip today from every legacy progress field at once.
- const patch = {
- completedDates: dates,
- completions: [],
- lastCompletedDate: null,
- lastCheckIn: null,
- days: dates.length,
- currentStreak: streak,
- };
- const next = habits.map((h) => (h.id === habitId ? { ...h, ...patch } : h));
+ const patch = { completedDates: dates, completions: [], lastCompletedDate: null, lastCheckIn: null, days: dates.length, currentStreak: streak };
+ const next = sortRoutines(habitsRef.current.map((h) => (h.id === habitId ? { ...h, ...patch } : h)));
  setHabits(next);
  persistGuestHabits(next);
 
- if (user) {
- try {
+ const token = readToken();
+ if (token) {
+ const ctx = buildUserContext([], next);
+ syncNow(token, { routines: ctx.routines });
+ }
+ if (!user) return;
+ beginOp(habitId);
+ queueWrite(habitId, async () => {
  await updateDoc(doc(db, `users/${user.uid}/routines`, habitId), {
  completedDates: arrayRemove(key),
  completions: [],
@@ -527,16 +780,8 @@ export default function HabitTracker({ focusRoutine = "" }) {
  days: dates.length,
  currentStreak: streak,
  });
- } catch (err) {
- console.error("Undo check-in failed:", err?.code || err?.message);
- }
- }
- const token = readToken();
- if (token) {
- const ctx = buildUserContext([], next);
- syncNow(token, { routines: ctx.routines });
- }
- };
+ }).finally(() => endOp(habitId));
+ }, [user]);
 
  const logTimerSession = async (habit, task, seconds) => {
  const today = todayKey();
@@ -597,6 +842,9 @@ export default function HabitTracker({ focusRoutine = "" }) {
  };
 
 
+ const cardHandlersRef = useRef({});
+ cardHandlersRef.current = { toggleRoutine, handleCheckInToday, undoCheckIn, setDeleteModal, handlePublish, handleRelapse };
+
  return (
  <div className="w-full space-y-12">
  {/* Live monitor shares this filtered state, so deletes update it instantly. */}
@@ -646,188 +894,22 @@ export default function HabitTracker({ focusRoutine = "" }) {
  ) : (
  <div className="space-y-8">
  {habits.map((habit) => {
- const isExpanded = expandedRoutineIds.has(habit.id);
- const doneToday = (habit.completedDates || []).includes(todayKey());
- const doneCount = Math.min(habit.duration || 28, new Set(habit.completedDates || []).size);
  return (
- <motion.div
+ <RoutineCard
  key={habit.id}
- id={`routine-${habit.id}`}
- layout
- className={`bg-card border rounded-2xl relative overflow-hidden group hover:shadow-card transition-all shadow-sm ${focusRoutine === habit.habitName ? "border-bronze ring-2 ring-bronze/30" : "border-line"}`}
- >
- <div className="absolute top-0 right-0 w-40 h-40 bg-bronze/[0.10] rounded-full blur-[80px] -mr-20 -mt-20 opacity-30" />
- 
-<div className="p-5 md:p-7">
-  {/* Compact header */}
-  <div className="flex items-start justify-between gap-4">
-    <button
-      onClick={() => toggleRoutine(habit.id)}
-      aria-expanded={isExpanded}
-      className="flex items-start gap-4 text-left min-w-0 flex-1"
-    >
-      <div className="w-11 h-11 rounded-xl bg-black/[0.04] border border-line flex items-center justify-center text-bronze shrink-0">
-        <Shield className="w-5 h-5" />
-      </div>
-      <div className="min-w-0">
-        <h3 className="text-xl md:text-2xl font-semibold text-ink leading-tight truncate">{habit.habitName}</h3>
-        <div className="flex flex-wrap items-center gap-2 mt-2 font-mono text-sm text-ink-soft">
-          <span className="text-bronze uppercase tracking-[0.06em]">{habit.focus || "Structure"}</span>
-          <span className="px-2 py-0.5 rounded-full border border-line bg-canvas tabular">{doneCount}/{habit.duration || 28} days</span>
-          <span className={`px-2 py-0.5 rounded-full border ${doneToday ? "border-emerald/25 text-emerald bg-emerald/5" : "border-line text-ink-soft"}`}>
-            {doneToday ? "Done today" : "Pending"}
-          </span>
-        </div>
-      </div>
-    </button>
-    <div className="flex items-center gap-1.5 shrink-0">
-      <button
-        onClick={() => handleCheckInToday(habit)}
-        disabled={doneToday}
-        aria-label={doneToday ? "Already checked in today" : "Quick check-in for today"}
-        title={doneToday ? "Next day unlocks tomorrow" : "Mark today done"}
-        className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${doneToday ? "border-emerald/25 bg-emerald/5 text-emerald cursor-default" : "border-line bg-card text-ink-soft hover:text-forest hover:border-forest/30"}`}
-      >
-        <Check className="w-4 h-4" />
-      </button>
-      <button
-        onClick={() => setDeleteModal(habit)}
-        aria-label={`Delete ${habit.habitName}`}
-        className="w-9 h-9 rounded-lg border border-line bg-card flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors"
-      >
-        <Trash2 className="w-4 h-4" />
-      </button>
-      <button
-        onClick={() => toggleRoutine(habit.id)}
-        aria-label={isExpanded ? "Collapse routine" : "Expand routine"}
-        className="w-9 h-9 rounded-lg border border-line bg-card flex items-center justify-center text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
-      >
-        <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
-      </button>
-    </div>
-  </div>
-
-  <AnimatePresence initial={false}>
-    {isExpanded && (
-      <motion.div
-        initial={{ height: 0, opacity: 0 }}
-        animate={{ height: "auto", opacity: 1 }}
-        exit={{ height: 0, opacity: 0 }}
-        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="overflow-hidden"
-      >
-        <div className="pt-6 mt-5 border-t border-line space-y-6">
-          {/* Routine progress + daily lock */}
-          <div className="p-5 rounded-xl border border-line bg-canvas">
-            <div className="flex items-center justify-between mb-3">
-              <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Routine progress</span>
-              <span className="font-mono text-sm text-bronze tabular">{doneCount}/{habit.duration || 28}</span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-black/[0.06] overflow-hidden mb-4">
-              <div className="h-full rounded-full bg-forest transition-all duration-700" style={{ width: `${Math.min(100, (doneCount / (habit.duration || 28)) * 100)}%` }} />
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleCheckInToday(habit)}
-                disabled={doneToday}
-                className={`flex-1 py-3 rounded-lg font-mono text-sm uppercase tracking-[0.06em] transition-colors ${
-                  doneToday
-                    ? "bg-forest text-white cursor-default"
-                    : "bg-card border border-line text-ink hover:border-line-strong"
-                }`}
-              >
-                {doneToday ? "✓ Done Today · Next day unlocks tomorrow" : "Mark today done"}
-              </button>
-              {doneToday && (
-                <button
-                  onClick={() => undoCheckIn(habit.id)}
-                  className="px-4 py-3 rounded-lg border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Tasks & timers */}
-          {(habit.tasks || []).length > 0 && (
-            <div className="space-y-2">
-              <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Tasks &amp; timers</p>
-              {habit.tasks.map((t, i) => (
-                <TaskTimer
-                  key={`${habit.id}-${i}`}
-                  task={t}
-                  done={doneToday}
-                  onFinish={(seconds) => logTimerSession(habit, t, seconds)}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Live streak */}
-          <div className="p-5 md:p-6 bg-[#EFEBE3] rounded-xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-bronze/10 rounded-full blur-[40px] -mr-12 -mt-12" />
-            <div className="relative z-10">
-              <span className="text-sm font-semibold text-ink-soft uppercase tracking-[0.08em] block mb-4">Current Streak - Live</span>
-              <LiveTimer lastStartTime={habit.lastStartTime} />
-            </div>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-black/[0.04] rounded-xl p-4 text-center border border-line">
-              <span className="text-2xl font-semibold text-ink block leading-none">{habit.currentStreak}</span>
-              <span className="text-sm font-semibold text-ink-soft uppercase tracking-[0.06em] mt-1 block">Current Days</span>
-            </div>
-            <div className="bg-bronze/[0.10] rounded-xl p-4 text-center border border-bronze/20">
-              <span className="text-2xl font-semibold text-bronze block leading-none">{habit.longestStreak}</span>
-              <span className="text-sm font-semibold text-bronze/80 uppercase tracking-[0.06em] mt-1 block">Best Streak</span>
-            </div>
-            <div className="bg-emerald-50 rounded-xl p-4 text-center border border-emerald-100">
-              <span className="text-2xl font-semibold text-emerald-600 block leading-none">{habit.totalClean}</span>
-              <span className="text-sm font-semibold text-emerald uppercase tracking-[0.06em] mt-1 block">Clean Days</span>
-            </div>
-            <div className="bg-red-50 rounded-xl p-4 text-center border border-red-100">
-              <span className="text-2xl font-semibold text-red-500 block leading-none">{habit.totalRelapses}</span>
-              <span className="text-sm font-semibold text-crimson uppercase tracking-[0.06em] mt-1 block">Setbacks</span>
-            </div>
-          </div>
-
-          {/* Calendar */}
-          <div className="border-t border-line pt-4">
-            <FullCalendar
-              startDate={habit.startDate}
-              relapseLog={habit.relapseLog || []}
-              currentMonth={calendarMonth}
-              onMonthChange={handleMonthChange}
-            />
-          </div>
-
-          {/* Publish to community */}
-          <button
-            onClick={() => handlePublish(habit)}
-            className="w-full py-4 bg-forest text-white rounded-xl font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-          >
-            <Users className="w-4 h-4" /> Publish to Community
-          </button>
-          {publishMsgs[habit.id] && (
-            <p className="text-sm text-ink-soft leading-relaxed">{publishMsgs[habit.id]}</p>
-          )}
-
-          {/* Relapse */}
-          <button
-            onClick={() => handleRelapse(habit)}
-            className="w-full py-5 bg-card border-2 border-line rounded-2xl text-ink-soft font-semibold text-sm tracking-[0.06em] uppercase hover:bg-red-50 hover:text-red-500 hover:border-red-200 transition-all active:scale-[0.98]"
-          >
-            Report Setback
-          </button>
-        </div>
-      </motion.div>
-    )}
-  </AnimatePresence>
-</div>
-
- </motion.div>
+ habit={habit}
+ isExpanded={expandedRoutineIds.has(habit.id)}
+ focused={focusRoutine === habit.habitName}
+ calendarMonth={calendarMonth}
+ onMonthChange={handleMonthChange}
+ publishMsg={publishMsgs[habit.id] || null}
+ onToggle={(id) => cardHandlersRef.current.toggleRoutine(id)}
+ onCheckIn={(h) => cardHandlersRef.current.handleCheckInToday(h)}
+ onUndo={(id) => cardHandlersRef.current.undoCheckIn(id)}
+ onDelete={(h) => cardHandlersRef.current.setDeleteModal(h)}
+ onPublish={(h) => cardHandlersRef.current.handlePublish(h)}
+ onRelapse={(h) => cardHandlersRef.current.handleRelapse(h)}
+ />
  );
  })}
  </div>
