@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useSessionStore, useSyncStore } from "@/lib/store";
+import LiveMonitor from "@/components/routines/live-monitor";
 import { saveCloudRoutine } from "@/lib/cloud-sync";
 import { db } from "@/lib/firebase";
 import { 
@@ -247,6 +248,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  return {
  id: d.id,
  ...data,
+ completedDates: [...new Set(data.completedDates || [])],
  lastStartTime: lastTime,
  currentStreak: calcStreak(data.startDate, data.relapseLog),
  totalClean: calcTotalClean(data.startDate, data.relapseLog),
@@ -488,19 +490,52 @@ export default function HabitTracker({ focusRoutine = "" }) {
  showToast("Checked in today", () => undoCheckIn(habit.id));
  };
 
+ const streakFromDates = (dates) => {
+ const set = new Set(dates);
+ const d = new Date();
+ if (!set.has(todayKey(d))) d.setDate(d.getDate() - 1);
+ let n = 0;
+ while (set.has(todayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+ return n;
+ };
+
  const undoCheckIn = async (habitId) => {
  const key = todayKey();
+ const habit = habits.find((h) => h.id === habitId);
+ const dates = [...new Set((habit?.completedDates || []).filter((d) => d !== key))];
+ const streak = streakFromDates(dates);
+ // Strip today from every legacy progress field at once.
+ const patch = {
+ completedDates: dates,
+ completions: [],
+ lastCompletedDate: null,
+ lastCheckIn: null,
+ days: dates.length,
+ currentStreak: streak,
+ };
+ const next = habits.map((h) => (h.id === habitId ? { ...h, ...patch } : h));
+ setHabits(next);
+ persistGuestHabits(next);
+
  if (user) {
  try {
- await updateDoc(doc(db, `users/${user.uid}/routines`, habitId), { completedDates: arrayRemove(key) });
+ await updateDoc(doc(db, `users/${user.uid}/routines`, habitId), {
+ completedDates: arrayRemove(key),
+ completions: [],
+ lastCompletedDate: null,
+ lastCheckIn: null,
+ days: dates.length,
+ currentStreak: streak,
+ });
  } catch (err) {
  console.error("Undo check-in failed:", err?.code || err?.message);
  }
- return;
  }
- const next = habits.map((h) => h.id === habitId ? { ...h, completedDates: (h.completedDates || []).filter((d) => d !== key) } : h);
- setHabits(next);
- persistGuestHabits(next);
+ const token = readToken();
+ if (token) {
+ const ctx = buildUserContext([], next);
+ syncNow(token, { routines: ctx.routines });
+ }
  };
 
  const logTimerSession = async (habit, task, seconds) => {
@@ -564,6 +599,9 @@ export default function HabitTracker({ focusRoutine = "" }) {
 
  return (
  <div className="w-full space-y-12">
+ {/* Live monitor shares this filtered state, so deletes update it instantly. */}
+ <LiveMonitor routines={habits} />
+
  {/* Header */}
  <div className="flex flex-col md:flex-row items-center md:items-start justify-between gap-8">
  <div className="space-y-4 text-center md:text-left">

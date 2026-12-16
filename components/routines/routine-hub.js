@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Download, Upload, Link2, X, Check } from "lucide-react";
 import HabitTracker from "@/components/habits/habit-tracker";
 import CommunityChallenges from "@/components/routines/community-challenges";
-import LiveMonitor from "@/components/routines/live-monitor";
 import TrashPill from "@/components/trash-pill";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal } from "@/lib/local-store";
@@ -202,8 +201,6 @@ export default function RoutineHub() {
           <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="Import routine JSON file" />
         </div>
       </div>
-
-      <div className="mb-6"><LiveMonitor /></div>
 
       <div className="flex items-center gap-2 mb-8" role="tablist" aria-label="Routines sections">
         {TABS.map((t) => (

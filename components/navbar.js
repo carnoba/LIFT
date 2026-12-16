@@ -70,7 +70,10 @@ export default function Navbar() {
             <button
               onClick={() => {
                 router.push("/");
-                setTimeout(() => useUIStore.getState().setGalleryOpen(true), 100);
+                setTimeout(() => {
+                  useUIStore.getState().setGalleryTab("scans");
+                  useUIStore.getState().setGalleryOpen(true);
+                }, 100);
               }}
               className="hidden sm:inline font-mono text-sm uppercase tracking-[0.08em] text-ink-soft hover:text-ink transition-colors"
             >
@@ -107,7 +110,10 @@ export default function Navbar() {
             <button
               onClick={() => {
                 router.push("/");
-                setTimeout(() => useUIStore.getState().setGalleryOpen(true), 100);
+                setTimeout(() => {
+                  useUIStore.getState().setGalleryTab("scans");
+                  useUIStore.getState().setGalleryOpen(true);
+                }, 100);
               }}
               className="hidden sm:inline font-mono text-sm uppercase tracking-[0.08em] text-ink-soft hover:text-ink transition-colors"
             >

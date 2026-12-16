@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, todayKey } from "@/lib/local-store";
 import { db } from "@/lib/firebase";
+import { filterTombstoned, TOMBSTONES } from "@/lib/tombstones";
 import { collection, onSnapshot, query } from "firebase/firestore";
 
 const toMillis = (v) => {
@@ -31,20 +32,21 @@ const timerSecondsToday = (r) => {
 
 const fmtSeconds = (s) => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 
-export default function LiveMonitor({ compact = false }) {
+export default function LiveMonitor({ compact = false, routines: providedRoutines = null }) {
   const { user } = useSessionStore();
-  const [routines, setRoutines] = useState([]);
+  const [loadedRoutines, setLoadedRoutines] = useState([]);
 
   useEffect(() => {
+    if (providedRoutines) return;
     if (user) {
       const unsub = onSnapshot(
         query(collection(db, `users/${user.uid}/routines`)),
-        (snap) => setRoutines(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (snap) => setLoadedRoutines(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
         (e) => console.warn("Monitor sync error:", e?.code || e?.message)
       );
       return () => unsub();
     }
-    const load = () => setRoutines(readLocal("habits", []));
+    const load = () => setLoadedRoutines(readLocal("habits", []));
     load();
     window.addEventListener("l1ft:local", load);
     window.addEventListener("storage", load);
@@ -52,7 +54,17 @@ export default function LiveMonitor({ compact = false }) {
       window.removeEventListener("l1ft:local", load);
       window.removeEventListener("storage", load);
     };
-  }, [user]);
+  }, [user, providedRoutines]);
+
+  const routines = useMemo(() => {
+    const seen = new Set();
+    return filterTombstoned(TOMBSTONES.routines, providedRoutines ?? loadedRoutines).filter((r) => {
+      const key = r.id || r.habitName || r.name;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [providedRoutines, loadedRoutines]);
 
   if (!routines.length) return null;
   const today = todayKey();
