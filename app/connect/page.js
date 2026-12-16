@@ -1,14 +1,12 @@
 "use client";
 
 import Background from "@/components/background";
-import ParticleCanvas from "@/components/particle-canvas";
 import AgentConnect from "@/components/connect/agent-connect";
 
 export default function ConnectPage() {
   return (
     <main className="relative min-h-screen bg-canvas text-ink selection:bg-bronze/30 selection:text-ink">
       <Background />
-      <ParticleCanvas />
       <div className="pt-8 md:pt-10 pb-20 relative z-10 w-full flex flex-col items-center px-4 md:px-6 overflow-x-hidden">
         <AgentConnect />
       </div>

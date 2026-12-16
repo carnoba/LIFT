@@ -2,27 +2,28 @@
 
 import { useState, useEffect } from "react";
 import { onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp, collection, addDoc, query, where, getDocs, deleteDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, serverTimestamp, getDocs, query, where, collection } from "firebase/firestore";
+import dynamic from "next/dynamic";
 import { auth, db } from "@/lib/firebase";
-import { useSessionStore, useUIStore } from "@/lib/store";
-import { motion } from "framer-motion";
+import { useSessionStore, useUIStore, useSyncStore } from "@/lib/store";
 import Link from "next/link";
 
 import Background from "@/components/background";
-import ParticleCanvas from "@/components/particle-canvas";
 import IntroOverlay from "@/components/intro-overlay";
 import Hero from "@/components/home/hero";
 import Showcase from "@/components/home/showcase";
 import Privacy from "@/components/home/privacy";
-import UploadModal from "@/components/home/upload-modal";
 import ResultsView from "@/components/home/results-view";
 import GalleryView from "@/components/home/gallery-view";
 import FAQ from "@/components/home/faq";
-import { readLocal, localScans, saveLocalScans } from "@/lib/local-store";
+import { readLocal } from "@/lib/local-store";
+import { idbGetScans, idbSetScans } from "@/lib/idb-cache";
+import { subscribeScans, saveCloudScan, deleteCloudScan, migrateToCloud, mergeScans } from "@/lib/cloud-sync";
 import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
-import { deepClean } from "@/lib/deep-clean";
+
+const UploadModal = dynamic(() => import("@/components/home/upload-modal"), { ssr: false });
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
 
@@ -41,34 +42,23 @@ const renderThumb = (dataUrl, max, quality) =>
     img.src = dataUrl;
   });
 
-// Keeps the Gallery thumbnail comfortably under Firestore's 1 MB doc limit.
-const makeThumbnail = async (dataUrl, max = 480, maxBytes = 250 * 1024) => {
+// Gallery thumbnails: 400px max, kept under 55 KB.
+const makeThumbnail = async (dataUrl, max = 400, maxBytes = 55 * 1024) => {
   let dim = max;
-  let quality = 0.7;
+  let quality = 0.65;
   let out = await renderThumb(dataUrl, dim, quality);
-  for (let i = 0; i < 7 && out.length * 0.75 > maxBytes; i++) {
-    quality = Math.max(0.35, quality - 0.08);
-    if (i >= 3) dim = Math.max(240, Math.round(dim * 0.8));
+  for (let i = 0; i < 8 && out.length * 0.75 > maxBytes; i++) {
+    quality = Math.max(0.3, quality - 0.08);
+    if (i >= 3) dim = Math.max(200, Math.round(dim * 0.8));
     out = await renderThumb(dataUrl, dim, quality);
   }
   return out;
 };
 
-const sortTime = (s) => s._sortDate || (typeof s.timestamp === "number" ? s.timestamp : 0);
-
-// Deduplicates Firestore and local mirror copies by scan id.
-const mergeScans = (primary = [], secondary = []) => {
-  const map = new Map();
-  for (const scan of [...secondary, ...primary]) {
-    const key = scan.id || `local-${scan.timestamp}`;
-    map.set(key, { ...(map.get(key) || {}), ...scan });
-  }
-  return [...map.values()].sort((a, b) => sortTime(b) - sortTime(a));
-};
-
 export default function Home() {
   const { setUser, setStatus } = useSessionStore();
   const { galleryOpen, setGalleryOpen, homeResetKey } = useUIStore();
+  const setSync = useSyncStore((s) => s.setSync);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [currentImage, setCurrentImage] = useState(null);
@@ -98,24 +88,44 @@ export default function Home() {
 
   useEffect(() => {
     let isMounted = true;
+    let unsubScans = null;
     setPersistence(auth, browserLocalPersistence).catch(console.error);
 
     const loopKill = setTimeout(() => {
-      if (isMounted && !authReady) setAuthReady(true);
+      if (isMounted) setAuthReady(true);
     }, 5000);
 
-    const unsub = onAuthStateChanged(auth, (u) => {
+    const unsubAuth = onAuthStateChanged(auth, async (u) => {
       if (!isMounted) return;
       setLocalUser(u);
+      if (unsubScans) { unsubScans(); unsubScans = null; }
+
       if (u) {
         setUser(u);
         setStatus("authenticated");
         ensureUserDoc(u);
-        fetchScans(u.uid);
+        setSync("connecting");
+
+        unsubScans = subscribeScans(
+          u.uid,
+          async (cloudScans) => {
+            const local = await idbGetScans(u.uid);
+            if (!isMounted) return;
+            setScans(mergeScans(cloudScans, local));
+            setSync("synced");
+          },
+          (err) => {
+            console.error("Scan listener error:", err?.code, err?.message);
+            setSync("local", `${err?.code || "error"}: ${err?.message || "listener failed"}`);
+            idbGetScans(u.uid).then((local) => { if (isMounted) setScans(local); });
+          }
+        );
       } else {
         setUser(null);
         setStatus("unauthenticated");
-        setScans(localScans(null));
+        setSync("local");
+        const local = await idbGetScans(null);
+        if (isMounted) setScans(local);
       }
       clearTimeout(loopKill);
       setAuthReady(true);
@@ -123,41 +133,20 @@ export default function Home() {
 
     return () => {
       isMounted = false;
-      unsub();
+      unsubAuth();
+      unsubScans?.();
       clearTimeout(loopKill);
     };
   }, []);
 
-  async function fetchScans(uid) {
-    const local = localScans(uid);
-    try {
-      if (uid) {
-        const q = query(collection(db, "scans"), where("userId", "==", uid));
-        const snap = await getDocs(q);
-        const fbScans = snap.docs.map((d) => ({
-          id: d.id,
-          ...d.data(),
-          _sortDate: d.data().timestamp?.toDate ? d.data().timestamp.toDate().getTime() : d.data().timestamp || Date.now(),
-        }));
-        setScans(mergeScans(fbScans, local));
-      } else {
-        setScans(local);
-      }
-    } catch (e) {
-      console.error("Fetch scans error:", e?.code || e?.message);
-      setScans(local);
-    }
-  }
-
   const handleDeleteScan = async (scan) => {
     const uid = user?.uid || null;
     try {
-      if (scan.id && user && !String(scan.id).startsWith("local-")) {
-        await deleteDoc(doc(db, "scans", scan.id));
-      }
+      if (user) await deleteCloudScan(uid, scan.id);
       const next = scans.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
       setScans(next);
-      saveLocalScans(uid, localScans(uid).filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp));
+      const local = await idbGetScans(uid);
+      await idbSetScans(uid, local.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp));
       const syncToken = readToken();
       if (syncToken) {
         const ctx = buildUserContext(next, readLocal("habits", []));
@@ -170,7 +159,7 @@ export default function Home() {
 
   async function ensureUserDoc(u) {
     try {
-      const uref = doc(db, "users", u.uid);
+      const uref = doc(db, "users", u.uid, "meta", "profile");
       const snap = await getDoc(uref);
       if (!snap.exists()) {
         await setDoc(uref, { email: u.email, name: u.displayName, createdAt: serverTimestamp(), totalScans: 0 });
@@ -227,13 +216,13 @@ export default function Home() {
       let activeHabit = null;
       try {
         if (user) {
-          const hSnap = await getDocs(query(collection(db, `users/${user.uid}/habits`), where("status", "==", "Active")));
+          const hSnap = await getDocs(query(collection(db, `users/${user.uid}/routines`), where("status", "==", "Active")));
           if (!hSnap.empty) activeHabit = hSnap.docs[0].data();
         } else {
           activeHabit = readLocal("habits", [])[0] || null;
         }
       } catch (habitErr) {
-        console.warn("Habit context skipped:", habitErr?.code || habitErr?.message);
+        console.warn("Routine context skipped:", habitErr?.code || habitErr?.message);
       }
 
       const localAnalysis = await analyzeFaceLocally(img, activeHabit);
@@ -281,29 +270,22 @@ export default function Home() {
 
       if (user) {
         try {
-          const docRef = await addDoc(collection(db, "scans"), deepClean({ ...newScan, timestamp: serverTimestamp() }));
-          saved = { ...newScan, id: docRef.id };
-          try {
-            const uref = doc(db, "users", user.uid);
-            const userSnap = await getDoc(uref);
-            if (userSnap.exists()) await updateDoc(uref, { totalScans: (userSnap.data()?.totalScans || 0) + 1 });
-          } catch (profileErr) {
-            console.warn("Profile count skipped:", profileErr?.code || profileErr?.message);
-          }
+          const cloudId = await saveCloudScan(user.uid, { ...newScan, timestamp });
+          saved = { ...newScan, id: cloudId };
         } catch (fbErr) {
           console.error("Firestore scan save failed:", fbErr?.code, fbErr?.message);
           setSaveNotice("Saved to this device. Cloud sync is unavailable right now.");
         }
       }
 
-      // Always mirror locally: the Gallery never loses a scan.
-      saveLocalScans(uid, mergeScans([saved], localScans(uid)));
-      const nextScans = mergeScans([saved], scans);
-      setScans(nextScans);
+      // Always mirror locally in IndexedDB: the Gallery never loses a scan.
+      const local = await idbGetScans(uid);
+      await idbSetScans(uid, mergeScans([saved], local));
+      setScans((prev) => mergeScans([saved], prev));
 
       const syncToken = readToken();
       if (syncToken) {
-        const ctx = buildUserContext(nextScans, readLocal("habits", []));
+        const ctx = buildUserContext(mergeScans([saved], scans), readLocal("habits", []));
         syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
       }
     } catch (e) {
@@ -327,7 +309,6 @@ export default function Home() {
     <main className="relative min-h-screen bg-canvas text-ink selection:bg-bronze/30 selection:text-ink">
       {introVisible && <IntroOverlay />}
       <Background />
-      <ParticleCanvas />
 
       <div className="pt-8 md:pt-10 pb-safe relative z-10 w-full flex flex-col items-center px-5 md:px-10 overflow-x-hidden">
         {!authReady ? (

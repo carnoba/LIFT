@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { motion } from "framer-motion";
 import { FADE_DOWN_ANIMATION_VARIANTS } from "@/lib/constants";
 import { useUIStore } from "@/lib/store";
@@ -8,7 +9,7 @@ import Link from "next/link";
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
 
-export default function Hero() {
+function Hero() {
   const setUploadOpen = useUIStore((s) => s.setUploadModalOpen);
 
   return (
@@ -99,3 +100,5 @@ export default function Hero() {
     </motion.div>
   );
 }
+
+export default memo(Hero);

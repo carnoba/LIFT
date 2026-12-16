@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Minus } from "lucide-react";
 
@@ -74,7 +74,7 @@ function FAQItem({ q, a, index }) {
   );
 }
 
-export default function FAQ() {
+function FAQ() {
   return (
     <div className="mt-28 md:mt-36 w-full max-w-3xl px-2 mx-auto">
       <div className="flex items-end justify-between gap-6 mb-10 border-b border-line pb-6">
@@ -94,3 +94,5 @@ export default function FAQ() {
     </div>
   );
 }
+
+export default memo(FAQ);

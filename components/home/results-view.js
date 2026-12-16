@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { buildAgentContext } from "@/lib/agent-context";
 import QuickConnect from "@/components/connect/quick-connect";
-import ByokCoach from "@/components/coach/byok-coach";
+const ByokCoach = dynamic(() => import("@/components/coach/byok-coach"), { ssr: false });
 import { readLocal } from "@/lib/local-store";
 
 const ShareCard = dynamic(() => import("./share-card"), { ssr: false });
@@ -61,7 +61,7 @@ function LandmarkGlow({ image, result, isSticky = false }) {
         </svg>
       )}
       {!isSticky && (
-        <div className="absolute top-4 left-4 px-3 py-2 bg-black/55 backdrop-blur-sm border border-white/20 rounded-full flex items-center gap-2">
+        <div className="absolute top-4 left-4 px-3 py-2 bg-black/55 border border-white/20 rounded-full flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-bronze" />
           <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink/80">Landmark map</span>
         </div>
@@ -217,7 +217,7 @@ export default function ResultsView({ result, image, date, onReset }) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setExportOpen(false)}
-              className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
+              className="absolute inset-0 bg-ink/40"
             />
             <motion.aside
               initial={{ x: "100%" }}
@@ -278,7 +278,7 @@ export default function ResultsView({ result, image, date, onReset }) {
       <AnimatePresence>
         {shareModalOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setShareModalOpen(false)} />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80" onClick={() => setShareModalOpen(false)} />
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="relative z-[210] w-full max-w-lg bg-card rounded-2xl border border-line p-6 md:p-8">
               <button onClick={() => setShareModalOpen(false)} className="absolute top-5 right-5 w-9 h-9 border border-line rounded-full flex items-center justify-center text-ink-soft hover:text-ink transition-colors">
                 <CloseIcon className="w-4 h-4" />

@@ -76,7 +76,7 @@ export default function UploadModal({ onUpload }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={() => { setUploadModalOpen(false); setImage(null); }}
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
       />
 
       <motion.div

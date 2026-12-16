@@ -7,6 +7,9 @@ import { useUIStore, useSessionStore } from "@/lib/store";
 import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 import { readLocal, writeLocal } from "@/lib/local-store";
+import { idbGetScans } from "@/lib/idb-cache";
+import { migrateToCloud } from "@/lib/cloud-sync";
+import SyncStatus from "@/components/sync-status";
 
 const GOALS = ["Structure", "Symmetry", "Skin", "Definition"];
 
@@ -16,12 +19,15 @@ export default function SettingsModal() {
   const [goal, setGoal] = useState("Structure");
   const [confirmReset, setConfirmReset] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState(null);
 
   useEffect(() => {
     if (settingsModalOpen) {
       setGoal(readLocal("goal", "Structure"));
       setConfirmReset(false);
       setSaved(false);
+      setSyncMsg(null);
     }
   }, [settingsModalOpen]);
 
@@ -34,9 +40,26 @@ export default function SettingsModal() {
     setTimeout(() => setSaved(false), 1500);
   };
 
+  const handleCloudSync = async () => {
+    if (!user) {
+      setSyncMsg("Sign in to sync local data to the cloud.");
+      return;
+    }
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const scans = await idbGetScans(user.uid);
+      const routines = readLocal("habits", []);
+      const res = await migrateToCloud(user.uid, { scans, routines });
+      setSyncMsg(`Synced ${res.scansAdded} scans and ${res.routinesAdded} routines to your account.`);
+    } catch (e) {
+      setSyncMsg(`Sync failed: ${e?.code || e?.message || "unknown error"}`);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const resetData = () => {
-    writeLocal("quests", null);
-    writeLocal("chat", []);
     writeLocal("sprints", {});
     const habits = readLocal("habits", []);
     writeLocal("habits", habits.map((h) => ({ ...h, completions: [] })));
@@ -51,7 +74,7 @@ export default function SettingsModal() {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={() => setSettingsModalOpen(false)}
-        className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-ink/50"
       />
       <motion.div
         initial={{ opacity: 0, y: 16 }}
@@ -84,6 +107,21 @@ export default function SettingsModal() {
             </div>
             <p className="text-sm text-ink truncate">{user?.email || "Guest session (saved locally)"}</p>
             <p className="text-sm text-ink-soft mt-1">{user ? "Synced to your account" : "Progress is stored in this browser"}</p>
+          </div>
+
+          <div className="border-t border-line pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Account sync</p>
+              <SyncStatus />
+            </div>
+            <button
+              onClick={handleCloudSync}
+              disabled={syncing}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-forest text-white text-sm font-mono uppercase tracking-[0.06em] hover:bg-[#254D38] disabled:opacity-50 transition-colors"
+            >
+              {syncing ? "Syncing…" : "Sync Local Data to Cloud"}
+            </button>
+            {syncMsg && <p className="text-sm text-ink-soft mt-2 leading-relaxed">{syncMsg}</p>}
           </div>
 
           <div>

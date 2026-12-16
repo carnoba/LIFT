@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { STAGGER_CHILDREN_VARIANTS, FADE_UP_ANIMATION_VARIANTS } from "@/lib/constants";
 import { ChevronLeft, Calendar, Trash2, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
+import SyncStatus from "@/components/sync-status";
 
 const archetypeOf = (scan) => scan.analysis?.aesthetic_profile?.archetype || scan.analysis?.aesthetic_match || "Scan";
 
@@ -35,6 +36,7 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
           <p className="font-mono text-sm uppercase tracking-[0.1em] text-bronze mb-3">Record</p>
           <h1 className="text-4xl md:text-5xl font-display text-ink tracking-[-0.02em]">Gallery</h1>
           <p className="text-ink-soft mt-3 text-sm">Your scans, in order.</p>
+          <div className="mt-3"><SyncStatus /></div>
         </div>
         <button
           onClick={onBack}
@@ -102,14 +104,14 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
                   <div className="flex gap-2">
                     <button
                       onClick={() => onSelectScan(scan)}
-                      className="w-10 h-10 rounded-full border border-white/40 bg-black/40 backdrop-blur-sm flex items-center justify-center text-white hover:bg-forest hover:border-forest transition-colors"
+                      className="w-10 h-10 rounded-full border border-white/40 bg-black/40 flex items-center justify-center text-white hover:bg-forest hover:border-forest transition-colors"
                       aria-label="Open scan"
                     >
                       <ArrowUpRight className="w-4 h-4" />
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); onDeleteScan(scan); }}
-                      className="w-10 h-10 rounded-full border border-white/30 bg-black/30 backdrop-blur-sm flex items-center justify-center text-white/85 hover:text-white hover:border-white/60 transition-colors"
+                      className="w-10 h-10 rounded-full border border-white/30 bg-black/30 flex items-center justify-center text-white/85 hover:text-white hover:border-white/60 transition-colors"
                       aria-label="Delete scan"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -8,6 +8,7 @@ import CommunityChallenges from "@/components/routines/community-challenges";
 import LiveMonitor from "@/components/routines/live-monitor";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal } from "@/lib/local-store";
+import { saveCloudRoutine } from "@/lib/cloud-sync";
 import { encodeContext, decodeContext } from "@/lib/agent-context";
 import { db } from "@/lib/firebase";
 import { addDoc, collection, getDocs, query, serverTimestamp, where } from "firebase/firestore";
@@ -62,7 +63,7 @@ export default function RoutineHub() {
   const loadRoutines = useCallback(async () => {
     if (user) {
       try {
-        const snap = await getDocs(query(collection(db, `users/${user.uid}/habits`), where("status", "==", "Active")));
+        const snap = await getDocs(query(collection(db, `users/${user.uid}/routines`), where("status", "==", "Active")));
         setRoutines(snap.docs.map((d) => d.data()));
       } catch (e) {
         console.error("Routine load error:", e);
@@ -127,7 +128,7 @@ export default function RoutineHub() {
     if (!routinesToAdd.length) return;
     if (user) {
       for (const r of routinesToAdd) {
-        await addDoc(collection(db, `users/${user.uid}/habits`), {
+        await saveCloudRoutine(user.uid, {
           ...r,
           startDate: serverTimestamp(),
           createdAt: serverTimestamp(),
@@ -247,7 +248,7 @@ export default function RoutineHub() {
       <AnimatePresence>
         {importOpen && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setImportOpen(false)} className="absolute inset-0 bg-ink/40 backdrop-blur-sm" />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setImportOpen(false)} className="absolute inset-0 bg-ink/45" />
             <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}

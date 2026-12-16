@@ -38,7 +38,7 @@ export default function LiveMonitor({ compact = false }) {
   useEffect(() => {
     if (user) {
       const unsub = onSnapshot(
-        query(collection(db, `users/${user.uid}/habits`)),
+        query(collection(db, `users/${user.uid}/routines`)),
         (snap) => setRoutines(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
         (e) => console.warn("Monitor sync error:", e?.code || e?.message)
       );

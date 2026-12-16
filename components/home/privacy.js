@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ArrowUpRight } from "lucide-react";
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
@@ -25,7 +26,7 @@ const ROWS = [
   },
 ];
 
-export default function Privacy() {
+function Privacy() {
   return (
     <section id="privacy" className="w-full max-w-6xl mx-auto px-1 md:px-4 mt-28 md:mt-40 scroll-mt-24">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 border-t border-line pt-12">
@@ -66,3 +67,5 @@ export default function Privacy() {
     </section>
   );
 }
+
+export default memo(Privacy);

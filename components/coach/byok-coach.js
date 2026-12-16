@@ -7,6 +7,7 @@ import { X, Send, Sparkles, Check, AlertCircle, Plus, Loader2 } from "lucide-rea
 import Link from "next/link";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { readLocal, writeLocal } from "@/lib/local-store";
+import { idbGetScans } from "@/lib/idb-cache";
 import { readPermissions, filterContext } from "@/lib/permissions";
 import { buildUserContext } from "@/lib/user-context";
 import { readToken } from "@/lib/permissions";
@@ -15,6 +16,7 @@ import Markdown from "./markdown";
 import LiveMonitor from "@/components/routines/live-monitor";
 import { useSessionStore } from "@/lib/store";
 import { db } from "@/lib/firebase";
+import { saveCloudRoutine } from "@/lib/cloud-sync";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 
 const PROVIDERS = {
@@ -60,11 +62,17 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [error, setError] = useState(null);
   const [applied, setApplied] = useState({});
   const [mounted, setMounted] = useState(false);
+  const [localScans, setLocalScans] = useState([]);
   const bottomRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    idbGetScans(user?.uid || null).then(setLocalScans);
+  }, [open, user]);
 
   useEffect(() => {
     if (!open) return;
@@ -170,7 +178,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
 
     if (user) {
       try {
-        await addDoc(collection(db, `users/${user.uid}/habits`), {
+        await saveCloudRoutine(user.uid, {
           ...base,
           startDate: serverTimestamp(),
           createdAt: serverTimestamp(),
@@ -184,7 +192,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
 
     const token = readToken();
     if (token) {
-      const ctx = buildUserContext(readLocal("scans", []), readLocal("habits", []));
+      const ctx = buildUserContext(localScans, readLocal("habits", []));
       syncNow(token, { routines: ctx.routines });
     }
 
@@ -193,7 +201,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-ink/40 backdrop-blur-sm" />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-ink/45" />
       <motion.aside
         initial={{ x: "100%" }}
         animate={{ x: 0 }}

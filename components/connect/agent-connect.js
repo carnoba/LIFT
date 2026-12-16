@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { ArrowUpRight, Check, Copy, KeyRound, Link2, Trash2, ShieldCheck, RefreshCw, FileJson, Terminal } from "lucide-react";
 import { useSessionStore } from "@/lib/store";
@@ -19,11 +20,14 @@ import {
 } from "@/lib/permissions";
 import { buildMcpConfigs } from "@/lib/mcp-config";
 import { buildUserContext } from "@/lib/user-context";
+import { idbGetScans } from "@/lib/idb-cache";
+import { scansCol, fetchLegacyScans, connectionDoc, mergeScans } from "@/lib/cloud-sync";
 import { syncNow } from "@/lib/sync-client";
-import ByokCoach from "@/components/coach/byok-coach";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, query, where, doc, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
+import { collection, getDocs, query, where, doc, setDoc, deleteDoc, serverTimestamp, getDoc } from "firebase/firestore";
+
+const ByokCoach = dynamic(() => import("@/components/coach/byok-coach"), { ssr: false });
 
 const PROVIDERS = ["OpenAI", "Anthropic", "DeepSeek", "OpenRouter"];
 
@@ -67,7 +71,7 @@ export default function AgentConnect() {
     setPermissions(readPermissions());
     setToken(readToken());
     setByok(readLocal("byok", null));
-    setScans(readLocal("scans", []));
+    idbGetScans(null).then(setScans);
     setRoutines(readLocal("habits", []));
   }, []);
 
@@ -75,13 +79,24 @@ export default function AgentConnect() {
     if (!user) return;
     (async () => {
       try {
-        const [scanSnap, habitSnap] = await Promise.all([
-          getDocs(query(collection(db, "scans"), where("userId", "==", user.uid))),
-          getDocs(query(collection(db, `users/${user.uid}/habits`))),
+        const [scanSnap, habitSnap, legacy] = await Promise.all([
+          getDocs(scansCol(user.uid)),
+          getDocs(query(collection(db, `users/${user.uid}/routines`))),
+          fetchLegacyScans(user.uid),
         ]);
-        const remoteScans = scanSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (remoteScans.length) setScans(remoteScans);
-        setRoutines(habitSnap.docs.map((d) => d.data()));
+        const remoteScans = scanSnap.docs.map((d) => ({ id: d.id, ...d.data() })).concat(legacy);
+        const local = await idbGetScans(user.uid);
+        const merged = mergeScans(remoteScans, local);
+        if (merged.length) setScans(merged);
+        setRoutines(habitSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+
+        // Restore the sync key and permissions across devices.
+        const conn = await getDoc(connectionDoc(user.uid));
+        if (conn.exists()) {
+          const data = conn.data();
+          if (data.token) { setToken(data.token); writeToken(data.token); }
+          if (data.permissions) { setPermissions(data.permissions); writePermissions(data.permissions); }
+        }
       } catch (e) {
         console.error("Connect load error:", e);
       }
@@ -131,8 +146,8 @@ export default function AgentConnect() {
     syncNow(next, userContext);
     if (user) {
       setDoc(
-        doc(db, `users/${user.uid}/settings`, "connection"),
-        { token: next, permissions: perms, updatedAt: serverTimestamp() },
+        connectionDoc(user.uid),
+        { token: next, permissions: perms, context: filterContext(userContext, perms), updatedAt: serverTimestamp() },
         { merge: true }
       ).catch((e) => console.error("Token save error:", e));
     }
@@ -156,7 +171,7 @@ export default function AgentConnect() {
     }
     clearToken();
     setToken(null);
-    if (user) deleteDoc(doc(db, `users/${user.uid}/settings`, "connection")).catch(() => {});
+    if (user) deleteDoc(connectionDoc(user.uid)).catch(() => {});
   };
 
   const launchAI = async (target) => {

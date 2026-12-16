@@ -1,5 +1,6 @@
 import "./globals.css";
 import Navbar from "@/components/navbar";
+import AuthListener from "@/components/auth-listener";
 import AuthModal from "@/components/auth-modal";
 import SettingsModal from "@/components/settings-modal";
 
@@ -20,6 +21,7 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body className="bg-canvas text-ink antialiased font-sans">
+        <AuthListener />
         <Navbar />
         {children}
         <AuthModal />

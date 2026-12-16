@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Check, Copy, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { readLocal, writeLocal } from "@/lib/local-store";
+import { idbGetScans } from "@/lib/idb-cache";
 import { PERMISSION_DEFS, readPermissions, writePermissions, generateToken, readToken, writeToken } from "@/lib/permissions";
 import { buildMcpConfigs } from "@/lib/mcp-config";
 import { buildUserContext } from "@/lib/user-context";
@@ -22,13 +23,18 @@ export default function QuickConnect({ open, onClose, result }) {
   const [permissions, setPermissions] = useState(readPermissions);
   const [token, setToken] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [localScans, setLocalScans] = useState([]);
+
+  useEffect(() => {
+    if (!open) return;
+    idbGetScans(null).then(setLocalScans);
+  }, [open]);
 
   const userContext = useMemo(() => {
     if (!open) return null;
-    const scans = readLocal("scans", []);
-    const merged = result ? [{ analysis: result, timestamp: Date.now() }, ...scans] : scans;
+    const merged = result ? [{ analysis: result, timestamp: Date.now() }, ...localScans] : localScans;
     return buildUserContext(merged, readLocal("habits", []));
-  }, [open, result]);
+  }, [open, result, localScans]);
 
   useEffect(() => {
     if (!open || !userContext) return;
@@ -58,7 +64,7 @@ export default function QuickConnect({ open, onClose, result }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-ink/45"
       />
       <motion.div
         initial={{ opacity: 0, y: 16 }}

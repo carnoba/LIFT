@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { motion } from "framer-motion";
 import { Camera, Cpu, FileJson, ArrowUpRight, ShieldCheck } from "lucide-react";
 import { SAMPLE_LANDMARKS, MESH_CONTOURS } from "./sample-landmarks";
@@ -31,7 +32,7 @@ const PIPELINE = [
 
 const TILT = "transition-transform duration-500 hover:rotate-0";
 
-export default function Showcase() {
+function Showcase() {
   return (
     <section id="showcase" className="w-full max-w-6xl mx-auto px-1 md:px-4 mt-24 md:mt-36 scroll-mt-24">
       <div className="flex items-end justify-between gap-6 border-b border-line pb-6 mb-12">
@@ -74,7 +75,7 @@ export default function Showcase() {
               />
             </svg>
             {CALL_OUTS.map((c) => (
-              <div key={c.label} className={`absolute ${c.style} bg-card/95 backdrop-blur-[2px] border border-line rounded-lg px-2.5 py-1.5 shadow-card`}>
+              <div key={c.label} className={`absolute ${c.style} bg-card/95 border border-line rounded-lg px-2.5 py-1.5 shadow-card`}>
                 <p className="font-mono text-sm uppercase tracking-[0.04em] text-ink-soft leading-none">{c.label}</p>
                 <p className="font-mono text-sm text-ink tabular mt-1 leading-none">{c.value}</p>
               </div>
@@ -195,3 +196,5 @@ export default function Showcase() {
     </section>
   );
 }
+
+export default memo(Showcase);

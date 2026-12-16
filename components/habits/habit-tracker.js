@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useSessionStore } from "@/lib/store";
+import { useSessionStore, useSyncStore } from "@/lib/store";
+import { saveCloudRoutine } from "@/lib/cloud-sync";
 import { db } from "@/lib/firebase";
 import { 
  collection, 
@@ -215,8 +216,9 @@ export default function HabitTracker({ focusRoutine = "" }) {
  // ===== REALTIME FIREBASE SYNC =====
  useEffect(() => {
  if (!user) return;
- const q = query(collection(db, `users/${user.uid}/habits`));
+ const q = query(collection(db, `users/${user.uid}/routines`));
  const unsub = onSnapshot(q, (snap) => {
+ useSyncStore.getState().setSync("synced");
  const hList = snap.docs.map(d => {
  const data = d.data();
  let lastTime = data.startDate?.toDate ? data.startDate.toDate().getTime() : Date.now();
@@ -235,6 +237,10 @@ export default function HabitTracker({ focusRoutine = "" }) {
  };
  });
  setHabits(hList);
+ setLoading(false);
+ }, (err) => {
+ console.error("Routine listener error:", err?.code, err?.message);
+ useSyncStore.getState().setSync("local", `${err?.code || "error"}: ${err?.message || "listener failed"}`);
  setLoading(false);
  });
  return () => unsub();
@@ -357,7 +363,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  return;
  }
  try {
- await addDoc(collection(db, `users/${user.uid}/habits`), {
+ await saveCloudRoutine(user.uid, {
  habitName: newHabitName,
  focus: newHabitFocus,
  duration: Number(newHabitDuration) || 28,
@@ -383,7 +389,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  return;
  }
  try {
- const habitRef = doc(db, `users/${user.uid}/habits`, habit.id);
+ const habitRef = doc(db, `users/${user.uid}/routines`, habit.id);
  const currentDays = calcStreak(habit.startDate, habit.relapseLog);
  const docSnap = await getDoc(habitRef);
  const best = docSnap.data()?.bestStreak || 0;
@@ -405,7 +411,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  }
  try {
  const { deleteDoc: delDoc } = await import("firebase/firestore");
- await delDoc(doc(db, `users/${user.uid}/habits`, habitId));
+ await delDoc(doc(db, `users/${user.uid}/routines`, habitId));
  setDeleteModal(null);
  } catch (err) { console.error(err); }
  };
@@ -419,7 +425,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
 
  if (user) {
  try {
- await updateDoc(doc(db, `users/${user.uid}/habits`, habit.id), { completions: nextCompletions });
+ await updateDoc(doc(db, `users/${user.uid}/routines`, habit.id), { completions: nextCompletions });
  } catch (err) { console.error(err); }
  return;
  }
@@ -433,7 +439,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const entry = { task, seconds, at: Date.now() };
  if (user) {
  try {
- const ref = doc(db, `users/${user.uid}/habits`, habit.id);
+ const ref = doc(db, `users/${user.uid}/routines`, habit.id);
  const patch = { timerLog: arrayUnion(entry) };
  if (!(habit.completions || []).includes(today)) patch.completions = arrayUnion(today);
  await updateDoc(ref, patch);
@@ -672,7 +678,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  <AnimatePresence>
  {showAddModal && (
  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-card/80 backdrop-blur-xl" onClick={() => setShowAddModal(false)} />
+ <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-canvas/95" onClick={() => setShowAddModal(false)} />
  <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="relative z-10 w-full max-w-lg bg-card rounded-2xl p-8 md:p-12 border border-line shadow-panel">
  <button onClick={() => setShowAddModal(false)} className="absolute top-8 right-8 w-10 h-10 bg-black/[0.04] rounded-full flex items-center justify-center text-ink-soft hover:text-ink transition-all">
  <CloseIcon className="w-4 h-4" />
@@ -736,7 +742,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  <AnimatePresence>
  {deleteModal && (
  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setDeleteModal(null)} />
+ <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/40" onClick={() => setDeleteModal(null)} />
  <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="relative z-10 w-full max-w-sm bg-card rounded-3xl p-8 border border-line shadow-2xl text-center">
  <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-5">
  <Trash2 className="w-6 h-6 text-red-500" />
@@ -756,7 +762,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  <AnimatePresence>
  {relapseModal && (
  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-ink/30 backdrop-blur-3xl" onClick={() => setRelapseModal(null)} />
+ <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-ink/40" onClick={() => setRelapseModal(null)} />
  <motion.div initial={{ scale: 0.9, opacity: 0, y: 30 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.9, opacity: 0, y: 30 }} className="relative z-10 w-full max-w-lg bg-card rounded-2xl p-12 text-center shadow-panel overflow-hidden">
  <div className="absolute top-0 inset-x-0 h-2 bg-gradient-to-r from-orange-400 to-red-500" />
  <div className="w-20 h-20 bg-orange-50 rounded-[28px] flex items-center justify-center mx-auto mb-8 shadow-xl ">
