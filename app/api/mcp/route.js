@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
 import { syncStore, revokedTokens, persistSync, resolveTokenState } from "@/lib/server-sync";
+import { safeEqual } from "@/lib/secure-compare";
+import { enforceLimits, rateLimitedResponse, tooLargeResponse, readJsonCapped } from "@/lib/rate-limit";
 
 
 const CORS = {
@@ -14,8 +16,11 @@ const CORS = {
 const json = (id, result, extra = {}) =>
   NextResponse.json({ jsonrpc: "2.0", id, result }, { headers: { ...CORS, ...extra } });
 
-const rpcError = (id, code, message) =>
-  NextResponse.json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, { headers: CORS });
+const rpcError = (id, code, message, status = 200, extra = {}) =>
+  NextResponse.json(
+    { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
+    { status, headers: { ...CORS, ...extra } }
+  );
 
 const toolResult = (payload, isError = false) => ({
   content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }],
@@ -69,11 +74,15 @@ const TOOLS = [
 ];
 
 function authPayload(request) {
+  // Bearer header only: sync keys never travel in URLs.
   const header = request.headers.get("authorization") || "";
-  const token = header.replace(/^Bearer\s+/i, "").trim() || new URL(request.url).searchParams.get("token");
+  const token = header.replace(/^Bearer\s+/i, "").trim();
   const payload = decodeToken(token);
-  if (!payload) return { token, payload: null, revoked: false };
-  return { token, payload, revoked: revokedTokens().has(payload.n) };
+  if (!payload) return { token, payload: null, revoked: false, mismatch: false };
+  const entry = syncStore().get(payload.n);
+  // Constant-time check once this key is registered on the instance.
+  const mismatch = !!(entry?.token && !safeEqual(token, entry.token));
+  return { token, payload, revoked: revokedTokens().has(payload.n), mismatch, unregistered: !entry };
 }
 
 function liveOf(payload) {
@@ -102,8 +111,8 @@ export async function GET(request) {
 }
 
 export async function DELETE(request) {
-  const { payload } = authPayload(request);
-  if (!payload) return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
+  const { payload, mismatch, unregistered } = authPayload(request);
+  if (!payload || mismatch || unregistered) return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
   revokedTokens().add(payload.n);
   syncStore().delete(payload.n);
   persistSync();
@@ -111,12 +120,10 @@ export async function DELETE(request) {
 }
 
 export async function POST(request) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return rpcError(null, -32700, "Parse error");
-  }
+  const parsed = await readJsonCapped(request, 100 * 1024);
+  if (parsed.tooLarge) return tooLargeResponse();
+  if (parsed.invalid) return rpcError(null, -32700, "Parse error");
+  const body = parsed.body;
 
   if (Array.isArray(body)) return rpcError(null, -32600, "Batch requests are not supported");
   const { id, method, params } = body || {};
@@ -127,6 +134,8 @@ export async function POST(request) {
   }
 
   if (method === "initialize") {
+    const ipLimit = enforceLimits(request, { scope: "mcp", limit: 60, windowMs: 60_000 });
+    if (!ipLimit.ok) return rateLimitedResponse(ipLimit.retryAfter);
     return json(id, {
       protocolVersion: params?.protocolVersion || "2025-03-26",
       capabilities: { tools: {}, prompts: {}, resources: {} },
@@ -136,8 +145,14 @@ export async function POST(request) {
     });
   }
 
-  const { payload, revoked: isRevoked } = authPayload(request);
-  if (!payload || isRevoked) return rpcError(id, -32001, "Unauthorized: missing, invalid or revoked L1FT connection token");
+  const { payload, revoked: isRevoked, mismatch, unregistered } = authPayload(request);
+  if (!payload || isRevoked || mismatch || unregistered) {
+    return rpcError(id, -32001, "Unauthorized: missing, invalid or revoked L1FT connection token", 401, {
+      "WWW-Authenticate": 'Bearer realm="l1ft"',
+    });
+  }
+  const limits = enforceLimits(request, { scope: "mcp", limit: 60, windowMs: 60_000, tokenNonce: payload.n });
+  if (!limits.ok) return rateLimitedResponse(limits.retryAfter);
 
   if (method === "ping") return json(id, {});
 

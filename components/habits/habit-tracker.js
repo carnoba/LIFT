@@ -41,6 +41,7 @@ import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
 import { publishChallenge } from "@/lib/community-challenges";
+import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 
 // ===== LIVE TIMER =====
@@ -345,13 +346,16 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const handleCreateHabit = async (e) => {
  e.preventDefault();
  if (!newHabitName.trim()) return;
+ const cleanName = sanitizeText(newHabitName, 80);
+ const cleanFocus = sanitizeText(newHabitFocus, 40);
+ const cleanTasks = sanitizeList(newHabitTasks.split("\n").map((t) => t.trim()).filter(Boolean), 10, 120);
  if (!user) {
  const next = [decorateHabit({
  id: `local-${Date.now()}`,
- habitName: newHabitName,
- focus: newHabitFocus,
+ habitName: cleanName,
+ focus: cleanFocus,
  duration: Number(newHabitDuration) || 28,
- tasks: newHabitTasks.split("\n").map((t) => t.trim()).filter(Boolean),
+ tasks: cleanTasks,
  startDate: Date.now(),
  relapseLog: [],
  completions: [],
@@ -367,10 +371,10 @@ export default function HabitTracker({ focusRoutine = "" }) {
  }
  try {
  await saveCloudRoutine(user.uid, {
- habitName: newHabitName,
- focus: newHabitFocus,
+ habitName: cleanName,
+ focus: cleanFocus,
  duration: Number(newHabitDuration) || 28,
- tasks: newHabitTasks.split("\n").map((t) => t.trim()).filter(Boolean),
+ tasks: cleanTasks,
  startDate: serverTimestamp(),
  currentStreak: 0,
  bestStreak: 0,

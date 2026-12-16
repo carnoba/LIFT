@@ -17,6 +17,7 @@ import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firesto
 import { deepClean } from "@/lib/deep-clean";
 import { syncNow } from "@/lib/sync-client";
 import Markdown from "./markdown";
+import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 
 const PROVIDERS = {
   OpenRouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openai/gpt-4o-mini", style: "openai" },
@@ -249,7 +250,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
   };
 
   const send = async (override) => {
-    const text = (override ?? input).trim();
+    const text = sanitizeText((override ?? input).trim(), 2000);
     if (!text || loading) return;
     if (!byok?.key) {
       setError("Add an API key in Connect first, then launch the coach again.");
@@ -311,7 +312,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
       const data = await res.json();
       const reply = (cfg.style === "anthropic" ? data.content?.[0]?.text : data.choices?.[0]?.message?.content) || "";
       if (!reply) throw new Error("The provider returned an empty reply.");
-      await saveThread({ ...working, messages: [...working.messages, { role: "assistant", text: reply, at: Date.now() }] });
+      await saveThread({ ...working, messages: [...working.messages, { role: "assistant", text: sanitizeText(reply, 8000), at: Date.now() }] });
     } catch (e) {
       setError(e.message || "The coach request failed.");
       await saveThread({ ...working, messages: [...working.messages, { role: "assistant", text: `Request failed: ${e.message || "unknown error"}`, at: Date.now(), error: true }] });
@@ -322,10 +323,10 @@ export default function ByokCoach({ open, onClose, result = null }) {
 
   const applyRoutine = async (routine, index) => {
     const base = {
-      habitName: routine.name,
-      focus: routine.focus || "Structure",
+      habitName: sanitizeText(routine.name, 80),
+      focus: sanitizeText(routine.focus || "Structure", 40),
       duration: Number(routine.duration) || 7,
-      tasks: Array.isArray(routine.tasks) ? routine.tasks : [],
+      tasks: sanitizeList(routine.tasks, 10, 120),
       relapseLog: [],
       completions: [],
       status: "Active",

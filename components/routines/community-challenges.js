@@ -17,7 +17,7 @@ export default function CommunityChallenges() {
   const [deltas, setDeltas] = useState({});
   const [progress, setProgress] = useState({});
   const [loading, setLoading] = useState(true);
-  const [syncError, setSyncError] = useState(null);
+  const [locked, setLocked] = useState({});
 
   // Live Firestore catalog + local fallback.
   useEffect(() => {
@@ -31,19 +31,33 @@ export default function CommunityChallenges() {
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         setRemote(list);
-        setSyncError(null);
         setLoading(false);
         if (list.length === 0 && user) {
-          // Seed the featured catalog for the current cycle if the collection is empty.
+          // Seed the featured catalog for the current cycle (rule-compliant create).
           SEED_CATALOG.forEach((seed) => {
-            setDoc(doc(db, COMMUNITY_COL, seed.seedId), deepClean({ ...seed, createdAt: Date.now(), updatedAt: serverTimestamp() }), { merge: true })
-              .catch(() => {});
+            const seedDoc = {
+              seedId: seed.seedId,
+              title: seed.title,
+              focus: seed.focus,
+              days: seed.days,
+              cycle: seed.cycle,
+              summary: seed.summary,
+              tasks: seed.tasks,
+              participants: seed.participants,
+              activeCount: seed.participants,
+              publishedBy: user.uid,
+              createdBy: user.uid,
+              source: "l1ft",
+              createdAt: Date.now(),
+              updatedAt: serverTimestamp(),
+            };
+            setDoc(doc(db, COMMUNITY_COL, seed.seedId), deepClean(seedDoc))
+              .catch((e) => console.warn("Seed skipped:", e?.code || e?.message));
           });
         }
       },
       (err) => {
         console.warn("Community challenges sync:", err?.code || err?.message);
-        setSyncError(err?.code || "unavailable");
         setLoading(false);
       }
     );
@@ -92,11 +106,14 @@ export default function CommunityChallenges() {
       if (!map.has(key)) map.set(key, { ...c, ...cycleWindow(c.cycle || "14-day") });
     }
     return [...map.values()]
-      .map((c) => ({ ...c, activeCount: (c.participants || 0) + (deltas[c.id] || 0) }))
+      .map((c) => ({ ...c, activeCount: (c.activeCount ?? c.participants ?? 0) + (deltas[c.id] || 0) }))
       .sort((a, b) => b.activeCount - a.activeCount);
   }, [remote, local, deltas]);
 
   const join = async (c) => {
+    if (locked[c.id]) return;
+    setLocked((l) => ({ ...l, [c.id]: true }));
+    setTimeout(() => setLocked((l) => ({ ...l, [c.id]: false })), 800);
     const joined = !!progress[c.id]?.joined;
     const next = { ...progress };
     if (joined) delete next[c.id];
@@ -138,12 +155,6 @@ export default function CommunityChallenges() {
           <span className="tabular">{joinedCount} joined</span>
         </div>
       </div>
-
-      {syncError && (
-        <p className="mb-5 font-mono text-sm text-ink-soft border border-line rounded-lg px-3 py-2">
-          Community catalog offline ({syncError}) - showing the current cycle locally.
-        </p>
-      )}
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -209,8 +220,8 @@ export default function CommunityChallenges() {
 
                 <div className="mt-5 flex items-center gap-2">
                   {!joined ? (
-                    <button onClick={() => join(c)} className="flex-1 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors">
-                      Join sprint
+                    <button onClick={() => join(c)} disabled={!!locked[c.id]} className="flex-1 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] disabled:opacity-50 transition-colors">
+                      {locked[c.id] ? "Updating…" : "Join sprint"}
                     </button>
                   ) : complete ? (
                     <button onClick={() => reset(c)} className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-full border border-forest/30 text-forest font-mono text-sm uppercase tracking-[0.06em] hover:bg-forest/5 transition-colors">

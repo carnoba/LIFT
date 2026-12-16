@@ -5,6 +5,7 @@ import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 import { useState, useEffect } from "react";
 import { LogOut, User, Settings } from "lucide-react";
+import { clearSensitiveSession } from "@/lib/session-cleanup";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 
@@ -92,7 +93,7 @@ export default function Navbar() {
                 <Settings className="w-4 h-4" />
               </button>
               <button
-                onClick={() => signOut(auth)}
+                onClick={async () => { await clearSensitiveSession(user?.uid); await signOut(auth); }}
                 className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors"
                 title="Sign out"
                 aria-label="Sign out"

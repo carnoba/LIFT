@@ -22,6 +22,7 @@ import { subscribeScans, saveCloudScan, deleteCloudScan, migrateToCloud, mergeSc
 import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
+import { sanitizeProfile } from "@/lib/sanitize";
 
 const UploadModal = dynamic(() => import("@/components/home/upload-modal"), { ssr: false });
 
@@ -162,7 +163,8 @@ export default function Home() {
       const uref = doc(db, "users", u.uid, "meta", "profile");
       const snap = await getDoc(uref);
       if (!snap.exists()) {
-        await setDoc(uref, { email: u.email, name: u.displayName, createdAt: serverTimestamp(), totalScans: 0 });
+        const profile = sanitizeProfile({ email: u.email, name: u.displayName });
+        await setDoc(uref, { ...profile, createdAt: serverTimestamp(), totalScans: 0 });
       }
     } catch (e) {
       console.error(e);

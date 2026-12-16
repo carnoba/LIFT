@@ -10,6 +10,7 @@ import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { saveCloudRoutine } from "@/lib/cloud-sync";
 import { encodeContext, decodeContext } from "@/lib/agent-context";
+import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 import { db } from "@/lib/firebase";
 import { addDoc, collection, getDocs, query, serverTimestamp, where } from "firebase/firestore";
 
@@ -28,10 +29,10 @@ const toMillis = (v) => {
 };
 
 const normalize = (r) => ({
-  habitName: r.habitName || r.name || "Imported routine",
-  focus: r.focus || "Structure",
+  habitName: sanitizeText(r.habitName || r.name || "Imported routine", 80),
+  focus: sanitizeText(r.focus || "Structure", 40),
   duration: Number(r.duration) || 28,
-  tasks: Array.isArray(r.tasks) ? r.tasks.filter(Boolean) : [],
+  tasks: sanitizeList(r.tasks, 10, 120),
   startDate: toMillis(r.startDate),
   relapseLog: Array.isArray(r.relapseLog) ? r.relapseLog.map(toMillis) : [],
   completions: Array.isArray(r.completions) ? r.completions : [],

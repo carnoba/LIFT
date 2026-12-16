@@ -111,7 +111,7 @@ export default function AgentConnect() {
     return buildAgentContext({ scan: raw, goal, routines }).markdown;
   }, [mounted, scans, goal, routines]);
 
-  const syncUrl = origin && token ? `${origin}/api/context?token=${token}` : "";
+  const syncUrl = origin ? `${origin}/api/context` : "";
 
   const configs = useMemo(
     () => buildMcpConfigs(origin || "http://localhost:3000", token || "GENERATE_A_SYNC_KEY_FIRST"),
@@ -130,7 +130,9 @@ export default function AgentConnect() {
       "```",
       "",
       "## Live sync",
-      syncUrl || "Generate a sync key in L1FT Connect to enable live sync.",
+      syncUrl
+        ? `Live endpoint: ${syncUrl} (Authorization: Bearer <sync key from Connect>)`
+        : "Generate a sync key in L1FT Connect to enable live sync.",
     ].join("\n");
   }, [userContext, permissions, syncUrl]);
 
@@ -432,7 +434,8 @@ export default function AgentConnect() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2 flex items-center gap-2"><Link2 className="w-3.5 h-3.5" /> Fetch with your key</p>
-                <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink overflow-x-auto whitespace-pre-wrap break-all">{`curl "${syncUrl || `${origin || "http://localhost:3000"}/api/context?token=<sync-key>`}"`}</pre>
+                <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink overflow-x-auto whitespace-pre-wrap break-all">{`curl "${syncUrl || `${origin || "http://localhost:3000"}/api/context`}" \\
+  -H "Authorization: Bearer <sync-key>"`}</pre>
               </div>
               <div>
                 <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2 flex items-center gap-2"><FileJson className="w-3.5 h-3.5" /> Push a routine</p>

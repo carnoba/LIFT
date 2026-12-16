@@ -20,7 +20,7 @@ function MetricRow({ label, status, display, bar = 0, note }) {
       <div className="flex items-baseline justify-between gap-4 mb-3">
         <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">{label}</span>
         <div className="flex items-baseline gap-3">
-          <span className="text-sm text-ink/80">{status}</span>
+          {status && status !== display && <span className="text-sm text-ink/80">{status}</span>}
           <span className="font-mono text-sm text-bronze tabular">{display}</span>
         </div>
       </div>

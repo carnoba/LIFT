@@ -12,6 +12,7 @@ import { idbGetScans } from "@/lib/idb-cache";
 import { migrateToCloud } from "@/lib/cloud-sync";
 import { COACH_PERMISSION_DEFS, readCoachPermissions, writeCoachPermissions } from "@/lib/permissions";
 import SyncStatus from "@/components/sync-status";
+import { clearSensitiveSession } from "@/lib/session-cleanup";
 
 const GOALS = ["Structure", "Symmetry", "Skin", "Definition"];
 
@@ -166,8 +167,9 @@ export default function SettingsModal() {
 
               {user && (
                 <button
-                  onClick={() => {
-                    signOut(auth);
+                  onClick={async () => {
+                    await clearSensitiveSession(user?.uid);
+                    await signOut(auth);
                     setSettingsModalOpen(false);
                   }}
                   className="w-full flex items-center justify-center gap-2 py-3 rounded-full border border-crimson/30 text-crimson text-sm hover:bg-crimson/5 transition-colors"

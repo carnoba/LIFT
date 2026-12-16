@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
 import { syncStore, persistSync, resolveTokenState } from "@/lib/server-sync";
+import { safeEqual } from "@/lib/secure-compare";
+import { enforceLimits, rateLimitedResponse, tooLargeResponse, readJsonCapped } from "@/lib/rate-limit";
+import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 const MAX_CONTEXT_BYTES = 32 * 1024;
@@ -29,6 +32,17 @@ const SCHEMA = {
   challenges: [{ id: "string", title: "string", progressDays: "number", totalDays: "number" }],
 };
 
+const bearer = (request) => (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+
+function verify(token) {
+  const payload = decodeToken(token);
+  if (!payload) return { error: "Invalid connection token." };
+  const entry = syncStore().get(payload.n);
+  if (!entry) return { error: "Invalid connection token." };
+  if (entry.token && !safeEqual(token, entry.token)) return { error: "Invalid connection token." };
+  return { payload };
+}
+
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS });
 }
@@ -36,12 +50,20 @@ export function OPTIONS() {
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const raw = searchParams.get("context");
-  const token = searchParams.get("token");
+  const token = bearer(request);
+
+  const limits = enforceLimits(request, {
+    scope: "context",
+    limit: 60,
+    windowMs: 60_000,
+    tokenNonce: token ? decodeToken(token)?.n : undefined,
+  });
+  if (!limits.ok) return rateLimitedResponse(limits.retryAfter);
 
   if (token) {
-    const payload = decodeToken(token);
-    if (!payload) {
-      return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
+    const { payload, error } = verify(token);
+    if (error) {
+      return NextResponse.json({ error }, { status: 401, headers: CORS });
     }
     const state = resolveTokenState(payload);
     return NextResponse.json(
@@ -62,11 +84,11 @@ export async function GET(request) {
       {
         name: "L1FT context endpoint",
         description:
-          "Personal, stateless JSON context for coding agents. The app encodes your scan summary into the URL; nothing is stored on the server.",
+          "Personal JSON context for coding agents. Send your sync key as a Bearer header; nothing is stored on the server.",
         usage: {
-          fetch: "GET /api/context?context=<base64url JSON>",
-          fetchWithPermissions: "GET /api/context?token=<L1FT sync key>",
-          push: "POST /api/context { context: {...}, routines?: [...], tasks?: [...] }",
+          fetch: "GET /api/context (Authorization: Bearer <sync key>)",
+          share: "GET /api/context?context=<base64url JSON>",
+          push: "POST /api/context { token, routines?: [...], tasks?: [...] }",
           mcp: "POST /api/mcp (JSON-RPC 2.0, Authorization: Bearer <sync key>)",
         },
         schema: SCHEMA,
@@ -91,27 +113,41 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
+  const parsed = await readJsonCapped(request, 100 * 1024);
+  if (parsed.tooLarge) return tooLargeResponse();
+  if (parsed.invalid) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400, headers: CORS });
   }
 
-  const { context, routines, tasks, token } = body || {};
+  const { context, routines, tasks, token } = parsed.body || {};
+
+  const limits = enforceLimits(request, {
+    scope: "context",
+    limit: 60,
+    windowMs: 60_000,
+    tokenNonce: token ? decodeToken(token)?.n : undefined,
+  });
+  if (!limits.ok) return rateLimitedResponse(limits.retryAfter);
 
   if (token) {
-    const payload = decodeToken(token);
-    if (!payload) {
-      return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
+    const { payload, error } = verify(token);
+    if (error) {
+      return NextResponse.json({ error }, { status: 401, headers: CORS });
     }
     const store = syncStore();
     const state = resolveTokenState(payload);
     const entry = store.get(payload.n) || { context: state.context, permissions: state.permissions, updatedAt: Date.now() };
     entry.context = {
       ...entry.context,
-      routines: [...(entry.context.routines || []), ...(Array.isArray(routines) ? routines : [])],
-      tasks: [...(entry.context.tasks || []), ...(Array.isArray(tasks) ? tasks : [])],
+      routines: [
+        ...(entry.context.routines || []),
+        ...(Array.isArray(routines) ? routines.slice(0, 50) : []).map((r) => ({
+          ...r,
+          name: sanitizeText(r.name, 80),
+          tasks: sanitizeList(r.tasks, 10, 120),
+        })),
+      ],
+      tasks: [...(entry.context.tasks || []), ...(Array.isArray(tasks) ? tasks.slice(0, 50) : [])],
       pushedAt: new Date().toISOString(),
     };
     entry.updatedAt = Date.now();

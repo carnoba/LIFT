@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit, clientKey, rateLimitedResponse } from "@/lib/rate-limit";
 
 // Rate limiter — 5 requests per minute per IP
 const rateMap = new Map();
@@ -43,6 +44,9 @@ OUTPUT: Return RAW JSON ONLY. No markdown.
 }`;
 
 export async function POST(request) {
+  const limit = rateLimit(clientKey(request, "analyze"), { limit: 15, windowMs: 60_000 });
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfter);
+
   try {
     // Optional enrichment: without a key, return instantly so local results render.
     const apiKey = process.env.GEMINI_API_KEY;
