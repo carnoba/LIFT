@@ -8,6 +8,7 @@ import Link from "next/link";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { idbGetScans } from "@/lib/idb-cache";
+import { subscribeScans, subscribeRoutines, mergeScans } from "@/lib/cloud-sync";
 import { readPermissions, filterContext } from "@/lib/permissions";
 import { buildUserContext } from "@/lib/user-context";
 import { readToken } from "@/lib/permissions";
@@ -62,7 +63,10 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [error, setError] = useState(null);
   const [applied, setApplied] = useState({});
   const [mounted, setMounted] = useState(false);
-  const [localScans, setLocalScans] = useState([]);
+  const [idbScans, setIdbScans] = useState([]);
+  const [cloudScans, setCloudScans] = useState([]);
+  const [cloudRoutines, setCloudRoutines] = useState([]);
+  const [consent, setConsent] = useState(false);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -71,35 +75,62 @@ export default function ByokCoach({ open, onClose, result = null }) {
 
   useEffect(() => {
     if (!open) return;
-    idbGetScans(user?.uid || null).then(setLocalScans);
-  }, [open, user]);
-
-  useEffect(() => {
-    if (!open) return;
+    setConsent(!!result); // enabled by default when opened from Results
     const saved = readLocal("byok", null);
     setByok(saved);
     setModel(saved ? PROVIDERS[saved.provider]?.model || "" : "");
     setError(null);
-  }, [open]);
+
+    idbGetScans(user?.uid || null).then(setIdbScans);
+    if (user) {
+      const unsubS = subscribeScans(user.uid, setCloudScans, (err) => console.warn("Coach scan sync:", err?.code || err?.message));
+      const unsubR = subscribeRoutines(user.uid, setCloudRoutines, (err) => console.warn("Coach routine sync:", err?.code || err?.message));
+      return () => { unsubS(); unsubR(); };
+    }
+    setCloudRoutines(readLocal("habits", []));
+  }, [open, user, result]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
+  const allScans = useMemo(() => {
+    const base = mergeScans(cloudScans, idbScans);
+    return result ? mergeScans([{ analysis: result, timestamp: Date.now() }], base) : base;
+  }, [cloudScans, idbScans, result]);
+
+  const allRoutines = useMemo(() => {
+    const seen = new Set();
+    return [...cloudRoutines, ...readLocal("habits", [])].filter((r) => {
+      const key = (r.habitName || r.name) + "|" + (r.startDate || "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [cloudRoutines, open]);
+
+  const counts = useMemo(() => ({
+    scans: allScans.length,
+    routines: allRoutines.length,
+    timerLogs: allRoutines.reduce((n, r) => n + (r.timerLog?.length || 0), 0),
+    checkIns: allRoutines.reduce((n, r) => n + (r.completions?.length || 0), 0),
+  }), [allScans, allRoutines]);
+
   const userContext = useMemo(() => {
     if (!open || !mounted) return null;
-    const scans = readLocal("scans", []);
-    const merged = result ? [{ analysis: result, timestamp: Date.now() }, ...scans] : scans;
-    return buildUserContext(merged, readLocal("habits", []));
-  }, [open, result]);
+    return buildUserContext(allScans, allRoutines);
+  }, [open, mounted, allScans, allRoutines]);
 
   const systemPrompt = useMemo(() => {
+    if (!consent) {
+      return `${ELITE_COACH_SKILL}${ROUTINE_HINT}\n\n## Context\nThe user has not enabled data access. Ask them to enable the consent toggle for personalized coaching.`;
+    }
     const permitted = filterContext(userContext || {}, readPermissions());
     delete permitted.privacy;
     return `${ELITE_COACH_SKILL}${ROUTINE_HINT}\n\n## Permitted L1FT context\n\`\`\`json\n${JSON.stringify(permitted, null, 2)}\n\`\`\``;
-  }, [userContext]);
+  }, [userContext, consent]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const send = async (override) => {
     const text = (override ?? input).trim();
@@ -227,6 +258,28 @@ export default function ByokCoach({ open, onClose, result = null }) {
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="px-5 md:px-6 pt-4">
+          <label className="flex items-start gap-3 p-4 rounded-xl border border-line bg-canvas cursor-pointer">
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+              className="mt-1 w-4 h-4 accent-[#1B3B2B]"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-ink leading-snug">
+                Allow Coach to read my scans, skin/hair audit, routines &amp; activity logs
+              </span>
+              <span className="flex flex-wrap gap-1.5 mt-2 font-mono text-sm text-ink-soft">
+                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.scans} scans</span>
+                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.routines} routines</span>
+                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.timerLogs} timer logs</span>
+                <span className="px-2 py-0.5 rounded-full border border-line bg-card">{counts.checkIns} check-ins</span>
+              </span>
+            </span>
+          </label>
         </div>
 
         <div className="px-5 md:px-6 pt-4">

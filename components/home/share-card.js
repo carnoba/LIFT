@@ -5,6 +5,13 @@ import { useRef, useState } from "react";
 import { toPng } from "html-to-image";
 import download from "downloadjs";
 
+const shortLabel = (s) => {
+  const [label, ...rest] = String(s).split(":");
+  const map = { "Bilateral symmetry": "Symmetry", "Gonial angle": "Gonial", "Jaw / cheekbone": "Jaw", "Head alignment": "Head", "Facial thirds": "Thirds", "Hairline proportion": "Hairline" };
+  const name = map[label.trim()] || label.trim();
+  return rest.length ? `${name} ${rest.join(":").trim()}` : name;
+};
+
 const fmtDate = (date) =>
   new Date(date || Date.now()).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -59,18 +66,19 @@ export default function ShareCard({ result, image, date }) {
           <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">{fmtDate(date)}</span>
         </div>
 
-        <div className="flex items-end justify-between gap-4 mb-5">
-          <div className="min-w-0">
-            <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-1">Overall geometry index</p>
-            <p className="font-display text-6xl leading-none text-ink tabular">{overall}</p>
-            <p className="text-base text-ink mt-3 truncate">{profile.archetype}</p>
+        {image && (
+          <div className="w-full aspect-[4/3] rounded-xl overflow-hidden border border-line bg-[#EDEAE3] mb-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image} alt="Scan portrait" className="w-full h-full object-cover" />
           </div>
-          {image && (
-            <div className="w-16 h-20 rounded-lg overflow-hidden border border-line bg-[#EDEAE3] shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={image} alt="" className="w-full h-full object-cover" />
-            </div>
-          )}
+        )}
+
+        <div className="mb-5">
+          <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-1">Overall geometry index</p>
+          <div className="flex items-end justify-between gap-4">
+            <p className="font-display text-6xl leading-none text-ink tabular">{overall}</p>
+            <p className="text-base text-ink text-right pb-1 min-w-0 truncate">{profile.archetype}</p>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-px bg-line border border-line rounded-xl overflow-hidden mb-5">
@@ -87,8 +95,8 @@ export default function ShareCard({ result, image, date }) {
             <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mb-2">Strengths</p>
             <div className="flex flex-wrap gap-2">
               {strengths.map((s, i) => (
-                <span key={i} className="px-3 py-1.5 rounded-full border border-line bg-card text-sm text-ink max-w-full break-words">
-                  {s}
+                <span key={i} className="inline-flex items-center max-w-full min-w-0 px-3 py-1.5 rounded-full border border-line bg-card text-sm text-ink">
+                  <span className="truncate">{shortLabel(s)}</span>
                 </span>
               ))}
             </div>

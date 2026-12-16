@@ -297,6 +297,31 @@ export default function ResultsView({ result, image, date, onReset }) {
             <LandmarkGlow image={image} result={result} />
           </motion.div>
 
+          {result.skin?.findings && (
+            <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="border border-line rounded-2xl p-6 bg-card">
+              <div className="flex items-center justify-between mb-4">
+                <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Skin &amp; surface audit</p>
+                <span className="font-mono text-sm text-bronze tabular">{result.skin.clarity}/10</span>
+              </div>
+              <ul className="space-y-3">
+                {result.skin.findings.map((f) => (
+                  <li key={f.key} className="flex items-start gap-3">
+                    <span className={`mt-2 w-1.5 h-1.5 rounded-full shrink-0 ${f.severity === "none" ? "bg-emerald" : f.severity === "moderate" ? "bg-crimson" : "bg-amber"}`} />
+                    <div>
+                      <p className="text-sm text-ink">{f.label}</p>
+                      <p className="text-sm text-ink-soft mt-0.5 leading-relaxed">{f.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm text-ink-soft mt-4 leading-relaxed border-t border-line pt-3">{result.skin.caveat}</p>
+            </motion.div>
+          )}
+
+          {result.precision_note && (
+            <p className="font-mono text-sm text-ink-soft border border-line rounded-xl px-4 py-3 bg-canvas leading-relaxed">{result.precision_note}</p>
+          )}
+
           <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="border border-line rounded-2xl p-6 bg-canvas">
             <div className="flex items-baseline justify-between mb-6">
               <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Measurements</p>

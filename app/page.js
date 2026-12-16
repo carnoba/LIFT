@@ -289,7 +289,8 @@ export default function Home() {
         syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
       }
     } catch (e) {
-      console.error("handleUpload failed:", e?.name, e?.code, e?.message);
+      if (e?.code === "NO_FACE") console.warn("No face detected in upload.");
+      else console.error("handleUpload failed:", e?.name, e?.code, e?.message);
       if (!rendered) {
         const msg = e?.code === "NO_FACE" || /no face/i.test(e?.message || "")
           ? "No face detected in frame. Try a clear, front-facing photo with even lighting."
@@ -310,7 +311,7 @@ export default function Home() {
       {introVisible && <IntroOverlay />}
       <Background />
 
-      <div className="pt-8 md:pt-10 pb-safe relative z-10 w-full flex flex-col items-center px-5 md:px-10 overflow-x-hidden">
+      <div className="pt-0 pb-safe relative z-10 w-full flex flex-col items-center px-5 md:px-10 overflow-x-hidden">
         {!authReady ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh]">
             <div className="w-10 h-10 border border-line border-t-bronze rounded-full animate-spin" />

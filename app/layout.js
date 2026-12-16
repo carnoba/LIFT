@@ -23,7 +23,7 @@ export default function RootLayout({ children }) {
       <body className="bg-canvas text-ink antialiased font-sans">
         <AuthListener />
         <Navbar />
-        {children}
+        <div className="pt-16">{children}</div>
         <AuthModal />
         <SettingsModal />
       </body>
