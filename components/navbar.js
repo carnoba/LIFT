@@ -6,7 +6,7 @@ import { signOut } from "firebase/auth";
 import { useState, useEffect } from "react";
 import { LogOut, User, Settings } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 const links = [
   { href: "/routines", label: "Routines" },
@@ -19,6 +19,8 @@ export default function Navbar() {
   const setAuthModalOpen = useUIStore((s) => s.setAuthModalOpen);
   const setSettingsModalOpen = useUIStore((s) => s.setSettingsModalOpen);
   const router = useRouter();
+  const pathname = usePathname();
+  const resetHome = useUIStore((s) => s.resetHome);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -34,7 +36,15 @@ export default function Navbar() {
           : "bg-canvas/95 backdrop-blur border-line"
       }`}
     >
-      <Link href="/" className="flex items-baseline gap-2 group">
+      <Link
+        href="/"
+        aria-label="L1FT home"
+        onClick={() => {
+          resetHome();
+          if (pathname === "/") window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+        className="flex items-baseline gap-2 group"
+      >
         <span className="font-display text-2xl text-ink tracking-[-0.02em]">L1FT</span>
         <span className="hidden sm:inline font-mono text-sm uppercase tracking-[0.08em] text-ink-soft group-hover:text-bronze transition-colors">
           Studio

@@ -198,7 +198,7 @@ function FullCalendar({ startDate, relapseLog, currentMonth, onMonthChange }) {
 }
 
 // ===== MAIN TRACKER =====
-export default function HabitTracker() {
+export default function HabitTracker({ focusRoutine = "" }) {
  const { user } = useSessionStore();
  const [habits, setHabits] = useState([]);
  const [loading, setLoading] = useState(true);
@@ -287,6 +287,17 @@ export default function HabitTracker() {
  status: h.status || "Active",
  })));
  };
+
+ useEffect(() => {
+ if (!focusRoutine || !habits.length) return;
+ const target = habits.find((h) => h.habitName === focusRoutine);
+ if (!target) return;
+ setExpandedHabit(target.id);
+ const t = setTimeout(() => {
+ document.getElementById(`routine-${target.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+ }, 250);
+ return () => clearTimeout(t);
+ }, [focusRoutine, habits]);
 
  const calcStreak = (startDate, relapseLog) => {
  if (!startDate) return 0;
@@ -497,10 +508,11 @@ export default function HabitTracker() {
  {habits.map((habit) => {
  const isExpanded = expandedHabit === habit.id;
  return (
- <motion.div 
- key={habit.id} 
+ <motion.div
+ key={habit.id}
+ id={`routine-${habit.id}`}
  layout
- className="bg-card border border-line rounded-2xl relative overflow-hidden group hover:shadow-card transition-all shadow-sm"
+ className={`bg-card border rounded-2xl relative overflow-hidden group hover:shadow-card transition-all shadow-sm ${focusRoutine === habit.habitName ? "border-bronze ring-2 ring-bronze/30" : "border-line"}`}
  >
  <div className="absolute top-0 right-0 w-40 h-40 bg-bronze/[0.10] rounded-full blur-[80px] -mr-20 -mt-20 opacity-30" />
  

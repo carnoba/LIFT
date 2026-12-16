@@ -50,10 +50,7 @@ export async function POST(request) {
     const entry = rateMap.get(ip);
     if (entry && now - entry.ts < RATE_WINDOW) {
       if (entry.n >= MAX_REQ)
-        return NextResponse.json(
-          { error: "Rate limit hit. Please wait a minute and try again." },
-          { status: 429 }
-        );
+        return NextResponse.json({ analysis: null, unavailable: true, reason: "rate_limited" });
       entry.n++;
     } else {
       rateMap.set(ip, { n: 1, ts: now });
@@ -129,30 +126,20 @@ export async function POST(request) {
     if (!res.ok) {
       const errText = await res.text();
       console.error("Gemini exact error details:", errText);
+      let reason = "upstream_error";
       try {
         const errObj = JSON.parse(errText);
-        // Handle common API quota errors
-        if (errObj.error?.code === 429 || errObj.error?.status === "RESOURCE_EXHAUSTED") {
-          return NextResponse.json(
-            { error: "Gemini API quota exceeded. Please try again later." },
-            { status: 429 }
-          );
-        }
+        reason = errObj.error?.status || String(errObj.error?.code || reason);
       } catch {}
-      return NextResponse.json(
-        { error: "Analysis failed. See backend console for details." },
-        { status: 500 }
-      );
+      // Optional enrichment: the local MediaPipe report is already rendered.
+      return NextResponse.json({ analysis: null, unavailable: true, reason });
     }
 
     const data = await res.json();
     let text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     
     if (!text) {
-      return NextResponse.json(
-        { error: "Empty response from Gemini AI. Please try a different photo." },
-        { status: 500 }
-      );
+      return NextResponse.json({ analysis: null, unavailable: true, reason: "empty_response" });
     }
 
     let analysis;
@@ -173,19 +160,17 @@ export async function POST(request) {
     } catch (parseError) {
       console.error("Parse fail on text:", text);
       console.error("Parse Error detail:", parseError);
-      return NextResponse.json(
-        { error: "Could not process the analysis result format." },
-        { status: 500 }
-      );
+      return NextResponse.json({ analysis: null, unavailable: true, reason: "parse_error" });
     }
 
     return NextResponse.json({ analysis });
   } catch (err) {
     console.error("Complete Route error detail:", err);
     const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
+    if (timedOut) return NextResponse.json({ analysis: null, unavailable: true, reason: "timeout" });
     return NextResponse.json(
-      { error: timedOut ? "Analysis timed out." : "Internal server error." },
-      { status: timedOut ? 504 : 500 }
+      { error: "Internal server error." },
+      { status: 500 }
     );
   }
 }

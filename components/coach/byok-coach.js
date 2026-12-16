@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Send, Sparkles, Check, AlertCircle, Plus, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -8,6 +9,10 @@ import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { readPermissions, filterContext } from "@/lib/permissions";
 import { buildUserContext } from "@/lib/user-context";
+import { readToken } from "@/lib/permissions";
+import { syncNow } from "@/lib/sync-client";
+import Markdown from "./markdown";
+import LiveMonitor from "@/components/routines/live-monitor";
 import { useSessionStore } from "@/lib/store";
 import { db } from "@/lib/firebase";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
@@ -54,7 +59,12 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [applied, setApplied] = useState({});
+  const [mounted, setMounted] = useState(false);
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +79,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
   }, [messages, loading]);
 
   const userContext = useMemo(() => {
-    if (!open) return null;
+    if (!open || !mounted) return null;
     const scans = readLocal("scans", []);
     const merged = result ? [{ analysis: result, timestamp: Date.now() }, ...scans] : scans;
     return buildUserContext(merged, readLocal("habits", []));
@@ -153,26 +163,36 @@ export default function ByokCoach({ open, onClose, result = null }) {
       completions: [],
       status: "Active",
     };
-    try {
-      if (user) {
+
+    // Local mirror first: applying must always succeed.
+    const localEntry = { ...base, id: `local-${Date.now()}`, startDate: Date.now() };
+    writeLocal("habits", [localEntry, ...readLocal("habits", [])]);
+
+    if (user) {
+      try {
         await addDoc(collection(db, `users/${user.uid}/habits`), {
           ...base,
           startDate: serverTimestamp(),
           createdAt: serverTimestamp(),
           bestStreak: 0,
         });
-      } else {
-        const existing = readLocal("habits", []);
-        writeLocal("habits", [{ ...base, id: `local-${Date.now()}`, startDate: Date.now() }, ...existing]);
+      } catch (fbErr) {
+        // Keep the local routine; permissions must not block the user.
+        console.warn("Firestore routine save skipped:", fbErr?.code || fbErr?.message);
       }
-      setApplied((prev) => ({ ...prev, [index]: true }));
-    } catch (e) {
-      setError("Could not add the routine: " + (e?.message || "unknown error"));
     }
+
+    const token = readToken();
+    if (token) {
+      const ctx = buildUserContext(readLocal("scans", []), readLocal("habits", []));
+      syncNow(token, { routines: ctx.routines });
+    }
+
+    setApplied((prev) => ({ ...prev, [index]: true }));
   };
 
-  return (
-    <div className="fixed inset-0 z-[230] flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-end">
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-ink/40 backdrop-blur-sm" />
       <motion.aside
         initial={{ x: "100%" }}
@@ -199,6 +219,10 @@ export default function ByokCoach({ open, onClose, result = null }) {
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        <div className="px-5 md:px-6 pt-4">
+          <LiveMonitor compact />
         </div>
 
         {byok?.key && (
@@ -234,20 +258,29 @@ export default function ByokCoach({ open, onClose, result = null }) {
             const routine = m.role === "assistant" ? parseRoutine(m.text) : null;
             return (
               <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                  m.role === "user" ? "bg-forest text-white rounded-tr-sm" : "bg-canvas border border-line text-ink rounded-tl-sm"
+                <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  m.role === "user" ? "bg-forest text-white rounded-tr-sm whitespace-pre-wrap" : "bg-canvas border border-line text-ink rounded-tl-sm"
                 }`}>
-                  {m.text.replace(/```apply_routine[\s\S]*?```/g, "").trim()}
-                  {routine && (
+                  {m.role === "assistant" ? (
+                    <Markdown>{m.text.replace(/```apply_routine[\s\S]*?```/g, "").trim()}</Markdown>
+                  ) : (
+                    m.text.replace(/```apply_routine[\s\S]*?```/g, "").trim()
+                  )}
+                  {routine && (applied[i] ? (
+                    <Link
+                      href={`/routines?routine=${encodeURIComponent(routine.name)}`}
+                      className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
+                    >
+                      <Check className="w-3.5 h-3.5" /> Applied - Open &amp; Monitor Routine
+                    </Link>
+                  ) : (
                     <button
                       onClick={() => applyRoutine(routine, i)}
-                      disabled={applied[i]}
-                      className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] disabled:opacity-60 transition-colors"
+                      className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-forest/30 text-forest font-mono text-sm uppercase tracking-[0.06em] hover:bg-forest/5 transition-colors"
                     >
-                      {applied[i] ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                      {applied[i] ? "Routine added" : `Apply: ${routine.name}`}
+                      <Plus className="w-3.5 h-3.5" /> Apply: {routine.name}
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
             );
@@ -304,6 +337,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
           <p className="mt-2 font-mono text-sm text-ink-soft/70">Key stays in this browser · calls go straight to your provider</p>
         </div>
       </motion.aside>
-    </div>
+    </div>,
+    document.body
   );
 }

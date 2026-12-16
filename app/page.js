@@ -68,10 +68,11 @@ const mergeScans = (primary = [], secondary = []) => {
 
 export default function Home() {
   const { setUser, setStatus } = useSessionStore();
-  const { galleryOpen, setGalleryOpen } = useUIStore();
+  const { galleryOpen, setGalleryOpen, homeResetKey } = useUIStore();
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [currentImage, setCurrentImage] = useState(null);
+  const [currentDate, setCurrentDate] = useState(null);
   const [error, setError] = useState(null);
   const [saveNotice, setSaveNotice] = useState(null);
   const [introVisible, setIntroVisible] = useState(true);
@@ -83,6 +84,17 @@ export default function Home() {
     const timer = setTimeout(() => setIntroVisible(false), 3000);
     return () => clearTimeout(timer);
   }, []);
+
+  // Clicking the L1FT logo returns to the landing hero from any view state.
+  useEffect(() => {
+    if (!homeResetKey) return;
+    setResult(null);
+    setCurrentImage(null);
+    setCurrentDate(null);
+    setError(null);
+    setSaveNotice(null);
+    setAnalyzing(false);
+  }, [homeResetKey]);
 
   useEffect(() => {
     let isMounted = true;
@@ -170,6 +182,7 @@ export default function Home() {
 
   const handleUpload = async (imageData) => {
     setCurrentImage(imageData);
+    setCurrentDate(Date.now());
     setResult(null);
     setError(null);
     setSaveNotice(null);
@@ -326,7 +339,7 @@ export default function Home() {
           <GalleryView
             scans={scans}
             onBack={() => setGalleryOpen(false)}
-            onSelectScan={(s) => { setResult(s.analysis); setCurrentImage(s.image); setGalleryOpen(false); }}
+            onSelectScan={(s) => { setResult(s.analysis); setCurrentImage(s.image); setCurrentDate(s.timestamp); setGalleryOpen(false); }}
             onDeleteScan={handleDeleteScan}
           />
         ) : (
@@ -349,7 +362,7 @@ export default function Home() {
                 <p className="mt-3 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft tabular">Processing locally</p>
               </div>
             ) : (
-              <ResultsView result={result} image={currentImage} onReset={() => { setResult(null); setCurrentImage(null); }} />
+              <ResultsView result={result} image={currentImage} date={currentDate} onReset={() => { setResult(null); setCurrentImage(null); }} />
             )}
 
             {error && !analyzing && (

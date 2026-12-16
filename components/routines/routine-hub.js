@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Download, Upload, Link2, X, Check } from "lucide-react";
 import HabitTracker from "@/components/habits/habit-tracker";
 import CommunityChallenges from "@/components/routines/community-challenges";
+import LiveMonitor from "@/components/routines/live-monitor";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { encodeContext, decodeContext } from "@/lib/agent-context";
@@ -55,6 +56,7 @@ export default function RoutineHub() {
   const [importText, setImportText] = useState("");
   const [pending, setPending] = useState(null);
   const [notice, setNotice] = useState("");
+  const [focusRoutine, setFocusRoutine] = useState("");
   const fileRef = useRef(null);
 
   const loadRoutines = useCallback(async () => {
@@ -74,6 +76,7 @@ export default function RoutineHub() {
   useEffect(() => { loadRoutines(); }, [loadRoutines]);
 
   useEffect(() => {
+    setFocusRoutine(new URLSearchParams(window.location.search).get("routine") || "");
     const param = new URLSearchParams(window.location.search).get("import");
     if (!param) return;
     try {
@@ -196,6 +199,8 @@ export default function RoutineHub() {
         </div>
       </div>
 
+      <div className="mb-6"><LiveMonitor /></div>
+
       <div className="flex items-center gap-2 mb-8" role="tablist" aria-label="Routines sections">
         {TABS.map((t) => (
           <button
@@ -236,7 +241,7 @@ export default function RoutineHub() {
       )}
 
       <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-        {tab === "mine" ? <HabitTracker /> : <CommunityChallenges />}
+        {tab === "mine" ? <HabitTracker focusRoutine={focusRoutine} /> : <CommunityChallenges />}
       </motion.div>
 
       <AnimatePresence>

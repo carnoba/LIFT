@@ -70,7 +70,7 @@ function LandmarkGlow({ image, result, isSticky = false }) {
   );
 }
 
-export default function ResultsView({ result, image, onReset }) {
+export default function ResultsView({ result, image, date, onReset }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -78,6 +78,11 @@ export default function ResultsView({ result, image, onReset }) {
   const [exportMarkdown, setExportMarkdown] = useState("");
   const [copied, setCopied] = useState(false);
   const [showStickyPreview, setShowStickyPreview] = useState(false);
+  const [hasByok, setHasByok] = useState(false);
+
+  useEffect(() => {
+    setHasByok(!!readLocal("byok", null)?.key);
+  }, []);
 
   const openExport = () => {
     const { markdown } = buildAgentContext({
@@ -151,7 +156,7 @@ export default function ResultsView({ result, image, onReset }) {
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="fixed top-4 right-4 z-50 lg:hidden w-20 border border-line rounded-xl overflow-hidden shadow-panel bg-black"
+            className="fixed top-20 right-4 z-40 lg:hidden w-20 border border-line rounded-xl overflow-hidden shadow-panel bg-black"
           >
             <LandmarkGlow image={image} result={result} isSticky={true} />
           </motion.div>
@@ -178,12 +183,14 @@ export default function ResultsView({ result, image, onReset }) {
           >
             Connect
           </button>
-          <button
-            onClick={() => setCoachOpen(true)}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
-          >
-            Ask Coach
-          </button>
+          {hasByok && (
+            <button
+              onClick={() => setCoachOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors"
+            >
+              Ask Coach
+            </button>
+          )}
           <button
             onClick={openExport}
             className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
@@ -272,13 +279,13 @@ export default function ResultsView({ result, image, onReset }) {
         {shareModalOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setShareModalOpen(false)} />
-            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="relative z-[210] w-full max-w-md bg-card rounded-2xl border border-line p-6 md:p-8">
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="relative z-[210] w-full max-w-lg bg-card rounded-2xl border border-line p-6 md:p-8">
               <button onClick={() => setShareModalOpen(false)} className="absolute top-5 right-5 w-9 h-9 border border-line rounded-full flex items-center justify-center text-ink-soft hover:text-ink transition-colors">
                 <CloseIcon className="w-4 h-4" />
               </button>
               <p className="font-mono text-sm uppercase tracking-[0.1em] text-bronze mb-3">Export</p>
               <h2 className="text-2xl font-display text-ink mb-6">Share card</h2>
-              <ShareCard result={result} image={image} />
+              <ShareCard result={result} image={image} date={date} />
             </motion.div>
           </div>
         )}
