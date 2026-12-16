@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { FADE_DOWN_ANIMATION_VARIANTS } from "@/lib/constants";
 import { useUIStore } from "@/lib/store";
 import { ArrowRight, ArrowUpRight, ScanFace } from "lucide-react";
+import Link from "next/link";
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
 
@@ -61,15 +62,15 @@ export default function Hero() {
           onClick={() => setUploadOpen(true)}
           className="group inline-flex items-center justify-center gap-3 bg-forest text-white px-8 py-4 rounded-full font-mono text-sm uppercase tracking-[0.06em] transition-colors duration-300 hover:bg-[#254D38] active:scale-[0.98] w-full sm:w-auto"
         >
-          <span>Start Free Scan</span>
+          <span>Scan Your Face</span>
           <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
         </button>
-        <a
-          href="#showcase"
+        <Link
+          href="/connect"
           className="inline-flex items-center justify-center gap-3 px-6 py-4 rounded-full border border-line-strong text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-ink/30 transition-colors duration-300 w-full sm:w-auto"
         >
-          View Sample Report
-        </a>
+          Connect Your AI
+        </Link>
         <a
           href={GITHUB}
           target="_blank"

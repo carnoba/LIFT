@@ -34,6 +34,7 @@ import {
  ChevronLeft as ChevLeft
 } from "lucide-react";
 import Link from "next/link";
+import TaskTimer from "@/components/routines/task-timer";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 
 // ===== LIVE TIMER =====
@@ -271,6 +272,7 @@ export default function HabitTracker() {
  startDate: h.startDate?.toDate ? h.startDate.toDate().getTime() : h.startDate,
  relapseLog: (h.relapseLog || []).map((r) => (r?.toDate ? r.toDate().getTime() : r)),
  completions: h.completions || [],
+ timerLog: h.timerLog || [],
  status: h.status || "Active",
  })));
  };
@@ -404,6 +406,29 @@ export default function HabitTracker() {
  persistGuestHabits(next);
  };
 
+ const logTimerSession = async (habit, task, seconds) => {
+ const today = todayKey();
+ const entry = { task, seconds, at: Date.now() };
+ if (user) {
+ try {
+ const ref = doc(db, `users/${user.uid}/habits`, habit.id);
+ const patch = { timerLog: arrayUnion(entry) };
+ if (!(habit.completions || []).includes(today)) patch.completions = arrayUnion(today);
+ await updateDoc(ref, patch);
+ } catch (err) { console.error("Timer log error:", err); }
+ return;
+ }
+ const next = habits.map((h) => h.id === habit.id
+ ? {
+ ...h,
+ timerLog: [...(h.timerLog || []), entry],
+ completions: (h.completions || []).includes(today) ? h.completions : [...(h.completions || []), today],
+ }
+ : h);
+ setHabits(next);
+ persistGuestHabits(next);
+ };
+
  const handleMonthChange = (dir) => {
  setCalendarMonth(prev => {
  const n = new Date(prev);
@@ -489,11 +514,17 @@ export default function HabitTracker() {
  )}
  </div>
  {(habit.tasks || []).length > 0 && (
- <ul className="mt-3 space-y-1">
- {habit.tasks.slice(0, 3).map((t, i) => (
- <li key={i} className="text-sm text-ink-soft flex items-start gap-2"><span className="mt-2 w-1 h-1 rounded-full bg-bronze shrink-0" />{t}</li>
+ <div className="mt-4 space-y-2">
+ <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Tasks &amp; timers</p>
+ {habit.tasks.map((t, i) => (
+ <TaskTimer
+ key={`${habit.id}-${i}`}
+ task={t}
+ done={(habit.completions || []).includes(todayKey())}
+ onFinish={(seconds) => logTimerSession(habit, t, seconds)}
+ />
  ))}
- </ul>
+ </div>
  )}
  </div>
  </div>
