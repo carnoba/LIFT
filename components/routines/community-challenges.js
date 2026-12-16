@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, RotateCcw, Users, TrendingUp, CalendarDays } from "lucide-react";
-import { useSessionStore } from "@/lib/store";
+import { useSessionStore, useToastStore } from "@/lib/store";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 import { db } from "@/lib/firebase";
 import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
@@ -42,6 +42,7 @@ const normalizeProgress = (raw) => {
 
 export default function CommunityChallenges() {
   const { user } = useSessionStore();
+  const showToast = useToastStore((s) => s.showToast);
   const [remote, setRemote] = useState([]);
   const [local, setLocal] = useState([]);
   const [deltas, setDeltas] = useState({});
@@ -180,6 +181,20 @@ export default function CommunityChallenges() {
     const next = { ...progress, [c.id]: { ...p, completedDates: normalizeDates([...dates, today]), lastCheckIn: Date.now() } };
     setProgress(next);
     persistProgress(next);
+    showToast("Challenge checked in", () => {
+      const undone = { ...next, [c.id]: { ...next[c.id], completedDates: normalizeDates((next[c.id].completedDates || []).filter((d) => d !== today)) } };
+      setProgress(undone);
+      persistProgress(undone);
+    });
+  };
+
+  const undoToday = (c) => {
+    const p = progress[c.id];
+    const dates = normalizeDates(p?.completedDates);
+    if (!dates.includes(today)) return;
+    const next = { ...progress, [c.id]: { ...p, completedDates: dates.filter((d) => d !== today) } };
+    setProgress(next);
+    persistProgress(next);
   };
 
   const reset = (c) => {
@@ -301,9 +316,17 @@ export default function CommunityChallenges() {
                       <Check className="w-4 h-4" /> Completed · start again
                     </button>
                   ) : doneToday ? (
-                    <button disabled className="flex-1 py-3 rounded-full bg-forest/10 text-forest font-mono text-sm uppercase tracking-[0.06em] cursor-default">
-                      ✓ Done Today · Next day unlocks tomorrow
-                    </button>
+                    <div className="flex-1 flex items-center gap-2">
+                      <button disabled className="flex-1 py-3 rounded-full bg-forest/10 text-forest font-mono text-sm uppercase tracking-[0.06em] cursor-default">
+                        ✓ Done Today · Next day unlocks tomorrow
+                      </button>
+                      <button
+                        onClick={() => undoToday(c)}
+                        className="px-4 py-3 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+                      >
+                        Undo
+                      </button>
+                    </div>
                   ) : (
                     <button onClick={() => checkIn(c)} className="flex-1 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors">
                       Check in day {nextDay}

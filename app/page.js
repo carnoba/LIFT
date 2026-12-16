@@ -23,6 +23,11 @@ import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
 import { sanitizeProfile } from "@/lib/sanitize";
+import { addTombstone, readTombstones, TOMBSTONES } from "@/lib/tombstones";
+import { addTrash, removeTrash } from "@/lib/trash-store";
+import { restoreTrashItem } from "@/lib/trash-restore";
+import { useToastStore } from "@/lib/store";
+import { deleteDoc } from "firebase/firestore";
 
 const UploadModal = dynamic(() => import("@/components/home/upload-modal"), { ssr: false });
 
@@ -60,6 +65,7 @@ export default function Home() {
   const { setUser, setStatus } = useSessionStore();
   const { galleryOpen, setGalleryOpen, homeResetKey } = useUIStore();
   const setSync = useSyncStore((s) => s.setSync);
+  const showToast = useToastStore((s) => s.showToast);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [currentImage, setCurrentImage] = useState(null);
@@ -112,7 +118,11 @@ export default function Home() {
           async (cloudScans) => {
             const local = await idbGetScans(u.uid);
             if (!isMounted) return;
-            setScans(mergeScans(cloudScans, local));
+            const tombstones = readTombstones(TOMBSTONES.scans);
+            const visible = mergeScans(cloudScans, local).filter(
+              (scan) => !tombstones.has(scan.id) && !tombstones.has(`local-${scan.timestamp}`)
+            );
+            setScans(visible);
             setSync("synced");
           },
           (err) => {
@@ -126,7 +136,8 @@ export default function Home() {
         setStatus("unauthenticated");
         setSync("local");
         const local = await idbGetScans(null);
-        if (isMounted) setScans(local);
+        const tombstones = readTombstones(TOMBSTONES.scans);
+        if (isMounted) setScans(local.filter((scan) => !tombstones.has(scan.id) && !tombstones.has(`local-${scan.timestamp}`)));
       }
       clearTimeout(loopKill);
       setAuthReady(true);
@@ -142,12 +153,36 @@ export default function Home() {
 
   const handleDeleteScan = async (scan) => {
     const uid = user?.uid || null;
+    const localKey = `local-${scan.timestamp}`;
+    addTombstone(TOMBSTONES.scans, scan.id || localKey);
+
+    // Optimistic UI first.
+    const next = scans.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
+    setScans(next);
+
     try {
-      if (user) await deleteCloudScan(uid, scan.id);
-      const next = scans.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
-      setScans(next);
       const local = await idbGetScans(uid);
       await idbSetScans(uid, local.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp));
+
+      const trash = await addTrash({
+        kind: "scan",
+        label: `Gallery photo · ${new Date(scan.timestamp || Date.now()).toLocaleDateString()}`,
+        data: scan,
+      });
+      showToast("Photo deleted", async () => {
+        await restoreTrashItem(trash);
+        await removeTrash(trash.id);
+        const restored = await idbGetScans(uid);
+        setScans((prev) => mergeScans(prev, restored));
+      });
+
+      const tasks = [];
+      if (user && scan.id && !String(scan.id).startsWith("local-")) {
+        tasks.push(deleteCloudScan(uid, scan.id));
+        tasks.push(deleteDoc(doc(db, "scans", scan.id)));
+      }
+      await Promise.allSettled(tasks);
+
       const syncToken = readToken();
       if (syncToken) {
         const ctx = buildUserContext(next, readLocal("habits", []));
@@ -157,6 +192,16 @@ export default function Home() {
       console.error("Delete error:", e?.code || e?.message);
     }
   };
+
+  useEffect(() => {
+    const onRestore = async (e) => {
+      if (e.detail?.kind !== "scan") return;
+      const local = await idbGetScans(user?.uid || null);
+      setScans((prev) => mergeScans(prev, local));
+    };
+    window.addEventListener("l1ft:restored", onRestore);
+    return () => window.removeEventListener("l1ft:restored", onRestore);
+  }, [user]);
 
   async function ensureUserDoc(u) {
     try {

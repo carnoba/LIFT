@@ -5,11 +5,14 @@ import { STAGGER_CHILDREN_VARIANTS, FADE_UP_ANIMATION_VARIANTS } from "@/lib/con
 import { ChevronLeft, Calendar, Trash2, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import SyncStatus from "@/components/sync-status";
+import ConfirmModal from "@/components/confirm-modal";
+import TrashPill from "@/components/trash-pill";
 
 const archetypeOf = (scan) => scan.analysis?.aesthetic_profile?.archetype || scan.analysis?.aesthetic_match || "Scan";
 
 export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan }) {
   const [filter, setFilter] = useState("All");
+  const [pendingDelete, setPendingDelete] = useState(null);
   const uniqueScans = [...new Map((scans || []).map((s) => [s.id || `local-${s.timestamp}`, s])).values()];
   const archetypes = [...new Set(uniqueScans.map(archetypeOf))];
   const shown = filter === "All" ? uniqueScans : uniqueScans.filter((s) => archetypeOf(s) === filter);
@@ -38,13 +41,16 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
           <p className="text-ink-soft mt-3 text-sm">Your scans, in order.</p>
           <div className="mt-3"><SyncStatus /></div>
         </div>
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.18em] hover:text-ink hover:border-line-strong transition-colors"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-          Back
-        </button>
+        <div className="flex items-center gap-2">
+          <TrashPill />
+          <button
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Back
+          </button>
+        </div>
       </div>
 
       {!scans || scans.length === 0 ? (
@@ -110,7 +116,7 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
                       <ArrowUpRight className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={(e) => { e.stopPropagation(); onDeleteScan(scan); }}
+                      onClick={(e) => { e.stopPropagation(); setPendingDelete(scan); }}
                       className="w-10 h-10 rounded-full border border-white/30 bg-black/30 flex items-center justify-center text-white/85 hover:text-white hover:border-white/60 transition-colors"
                       aria-label="Delete scan"
                     >
@@ -124,6 +130,19 @@ export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan 
           </div>
         </>
       )}
+
+      <ConfirmModal
+        open={!!pendingDelete}
+        title="Delete this photo?"
+        message="It moves to Recently Deleted for 24 hours, then it is removed permanently. You can undo right away."
+        confirmLabel="Delete photo"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const scan = pendingDelete;
+          setPendingDelete(null);
+          onDeleteScan(scan);
+        }}
+      />
     </motion.div>
   );
 }

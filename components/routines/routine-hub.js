@@ -6,6 +6,7 @@ import { Download, Upload, Link2, X, Check } from "lucide-react";
 import HabitTracker from "@/components/habits/habit-tracker";
 import CommunityChallenges from "@/components/routines/community-challenges";
 import LiveMonitor from "@/components/routines/live-monitor";
+import TrashPill from "@/components/trash-pill";
 import { useSessionStore } from "@/lib/store";
 import { readLocal, writeLocal } from "@/lib/local-store";
 import { saveCloudRoutine } from "@/lib/cloud-sync";
@@ -179,6 +180,7 @@ export default function RoutineHub() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <TrashPill />
           <button
             onClick={exportJson}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"

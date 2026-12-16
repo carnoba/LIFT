@@ -12,6 +12,7 @@ import { idbGetScans } from "@/lib/idb-cache";
 import { migrateToCloud } from "@/lib/cloud-sync";
 import { COACH_PERMISSION_DEFS, readCoachPermissions, writeCoachPermissions } from "@/lib/permissions";
 import SyncStatus from "@/components/sync-status";
+import TrashSection from "@/components/trash-section";
 import { clearSensitiveSession } from "@/lib/session-cleanup";
 
 const GOALS = ["Structure", "Symmetry", "Skin", "Definition"];
@@ -163,6 +164,10 @@ export default function SettingsModal() {
                   {syncing ? "Syncing…" : "Sync Local Data to Cloud"}
                 </button>
                 {syncMsg && <p className="text-sm text-ink-soft mt-2 leading-relaxed">{syncMsg}</p>}
+              </div>
+
+              <div className="border-t border-line pt-5">
+                <TrashSection />
               </div>
 
               {user && (

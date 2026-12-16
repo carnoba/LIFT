@@ -3,6 +3,7 @@ import Navbar from "@/components/navbar";
 import AuthListener from "@/components/auth-listener";
 import AuthModal from "@/components/auth-modal";
 import SettingsModal from "@/components/settings-modal";
+import UndoToast from "@/components/undo-toast";
 
 export const metadata = {
   title: "L1FT — Open-source facial and posture analysis",
@@ -26,6 +27,7 @@ export default function RootLayout({ children }) {
         {children}
         <AuthModal />
         <SettingsModal />
+        <UndoToast />
       </body>
     </html>
   );

@@ -11,12 +11,16 @@ import { idbGetScans } from "@/lib/idb-cache";
 import { subscribeScans, subscribeRoutines, mergeScans, saveCloudRoutine } from "@/lib/cloud-sync";
 import { readToken, readCoachPermissions, defaultCoachPermissions } from "@/lib/permissions";
 import { buildUserContext } from "@/lib/user-context";
-import { useSessionStore } from "@/lib/store";
+import { useSessionStore, useToastStore } from "@/lib/store";
 import { db } from "@/lib/firebase";
 import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firestore";
 import { deepClean } from "@/lib/deep-clean";
 import { syncNow } from "@/lib/sync-client";
 import Markdown from "./markdown";
+import ConfirmModal from "@/components/confirm-modal";
+import { addTrash, removeTrash } from "@/lib/trash-store";
+import { restoreTrashItem } from "@/lib/trash-restore";
+import { addTombstone, isTombstoned, TOMBSTONES } from "@/lib/tombstones";
 import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 
 const PROVIDERS = {
@@ -73,6 +77,7 @@ const mergeThreads = (a = [], b = []) => {
 
 export default function ByokCoach({ open, onClose, result = null }) {
   const { user } = useSessionStore();
+  const showToast = useToastStore((s) => s.showToast);
   const [byok, setByok] = useState(null);
   const [model, setModel] = useState("");
   const [showModel, setShowModel] = useState(false);
@@ -89,12 +94,23 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [cloudThreads, setCloudThreads] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [showChats, setShowChats] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null);
   const bottomRef = useRef(null);
   const migratedRef = useRef(false);
   const deletedChatIdsRef = useRef(new Set());
 
   useEffect(() => {
     setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    const onRestore = (e) => {
+      if (e.detail?.kind !== "chat") return;
+      deletedChatIdsRef.current.delete(e.detail.data?.id);
+      setThreads(readLocal(CHAT_KEY, []));
+    };
+    window.addEventListener("l1ft:restored", onRestore);
+    return () => window.removeEventListener("l1ft:restored", onRestore);
   }, []);
 
   // Load BYOK, permissions, local threads and live account data.
@@ -160,7 +176,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
   }, [activeId, loading]);
 
   const allThreads = useMemo(
-    () => mergeThreads(cloudThreads, threads).filter((t) => !deletedChatIdsRef.current.has(t.id)),
+    () => mergeThreads(cloudThreads, threads).filter((t) => !deletedChatIdsRef.current.has(t.id) && !isTombstoned(TOMBSTONES.chats, t.id)),
     [cloudThreads, threads]
   );
   const active = useMemo(() => allThreads.find((t) => t.id === activeId) || null, [allThreads, activeId]);
@@ -238,8 +254,11 @@ export default function ByokCoach({ open, onClose, result = null }) {
   };
 
   const deleteThread = async (id) => {
+    const thread = allThreads.find((t) => t.id === id) || pendingDelete;
+    setPendingDelete(null);
     // Block any in-flight snapshot or save from resurrecting this chat.
     deletedChatIdsRef.current.add(id);
+    addTombstone(TOMBSTONES.chats, id);
     const next = readLocal(CHAT_KEY, []).filter((t) => t.id !== id);
     writeLocal(CHAT_KEY, next);
     setThreads(next);
@@ -256,6 +275,13 @@ export default function ByokCoach({ open, onClose, result = null }) {
         console.warn("Chat delete skipped:", e?.code || e?.message);
       }
     }
+    const trash = await addTrash({ kind: "chat", label: thread?.title || "Coach chat", data: thread || { id, title: "Coach chat", messages: [] } });
+    showToast("Chat deleted", async () => {
+      await restoreTrashItem(trash);
+      await removeTrash(trash.id);
+      deletedChatIdsRef.current.delete(id);
+      setThreads(readLocal(CHAT_KEY, []));
+    });
   };
 
   const send = async (override) => {
@@ -444,7 +470,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      deleteThread(t.id);
+                      setPendingDelete(t);
                     }}
                     aria-label={`Delete chat ${t.title || "Untitled"}`}
                     className="w-8 h-8 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors shrink-0"
@@ -565,6 +591,15 @@ export default function ByokCoach({ open, onClose, result = null }) {
           <p className="mt-2 font-mono text-sm text-ink-soft/70">Key stays in this browser · calls go straight to your provider</p>
         </div>
       </motion.aside>
+
+      <ConfirmModal
+        open={!!pendingDelete}
+        title={pendingDelete ? `Delete "${pendingDelete.title || "chat"}"?` : "Delete chat?"}
+        message="It moves to Recently Deleted for 24 hours, so you can undo or restore it."
+        confirmLabel="Delete chat"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => deleteThread(pendingDelete.id)}
+      />
     </div>,
     document.body
   );

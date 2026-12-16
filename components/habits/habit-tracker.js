@@ -18,7 +18,6 @@ import {
  deleteDoc
 } from "firebase/firestore";
 import { motion, AnimatePresence } from "framer-motion";
-import { createPortal } from "react-dom";
 import { 
  Plus, 
  Flame, 
@@ -45,6 +44,10 @@ import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
 import { publishChallenge } from "@/lib/community-challenges";
+import ConfirmModal from "@/components/confirm-modal";
+import { addTrash, removeTrash } from "@/lib/trash-store";
+import { restoreTrashItem } from "@/lib/trash-restore";
+import { useToastStore } from "@/lib/store";
 import { sanitizeText, sanitizeList } from "@/lib/sanitize";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 
@@ -213,6 +216,7 @@ function FullCalendar({ startDate, relapseLog, currentMonth, onMonthChange }) {
 // ===== MAIN TRACKER =====
 export default function HabitTracker({ focusRoutine = "" }) {
  const { user } = useSessionStore();
+ const showToast = useToastStore((s) => s.showToast);
  const [habits, setHabits] = useState([]);
  const [loading, setLoading] = useState(true);
  const [showAddModal, setShowAddModal] = useState(false);
@@ -225,9 +229,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const [deleteModal, setDeleteModal] = useState(null);
  const [expandedRoutineIds, setExpandedRoutineIds] = useState(new Set());
  const [publishMsgs, setPublishMsgs] = useState({});
- const [mounted, setMounted] = useState(false);
 
- useEffect(() => { setMounted(true); }, []);
 
  // ===== REALTIME FIREBASE SYNC =====
  useEffect(() => {
@@ -266,10 +268,15 @@ export default function HabitTracker({ focusRoutine = "" }) {
  // ===== GUEST MODE (localStorage) =====
  useEffect(() => {
  if (user) return;
+ const loadGuest = () => {
  const tombstones = readTombstones();
  const stored = readLocal("habits", []).filter((h) => !tombstones.has(h.id));
  setHabits(stored.map(decorateHabit));
  setLoading(false);
+ };
+ loadGuest();
+ window.addEventListener("l1ft:restored", loadGuest);
+ return () => window.removeEventListener("l1ft:restored", loadGuest);
  }, [user]);
 
  // Push the current routine slices to any connected AI agent.
@@ -423,29 +430,40 @@ export default function HabitTracker({ focusRoutine = "" }) {
  };
 
  const handleDeleteHabit = async (habitId) => {
- // Tombstone first so an in-flight snapshot can never resurrect it.
+ const habit = habits.find((h) => h.id === habitId) || deleteModal;
+ // Close the confirmation synchronously, before any async work.
+ setDeleteModal(null);
  addTombstone(habitId);
- const next = habits.filter((h) => h.id !== habitId);
- setHabits(next);
+ setHabits((prev) => prev.filter((h) => h.id !== habitId));
  writeLocal("habits", readLocal("habits", []).filter((h) => h.id !== habitId));
 
+ const trash = await addTrash({ kind: "routine", label: habit?.habitName || "Routine", data: habit });
+ showToast("Routine deleted", async () => {
+ await restoreTrashItem(trash);
+ await removeTrash(trash.id);
+ if (!user) {
+ const tombstones = readTombstones();
+ setHabits(readLocal("habits", []).filter((h) => !tombstones.has(h.id)).map(decorateHabit));
+ }
+ });
+
+ const refs = [];
  if (user && habitId && !String(habitId).startsWith("local-")) {
- const refs = [
+ refs.push(
  doc(db, `users/${user.uid}/routines`, habitId),
  doc(db, `users/${user.uid}/habits`, habitId),
- doc(db, "routines", habitId),
- ];
+ doc(db, "routines", habitId)
+ );
+ }
  const outcomes = await Promise.allSettled(refs.map((ref) => deleteDoc(ref)));
  const failed = outcomes.filter((o) => o.status === "rejected" && o.reason?.code !== "not-found");
- if (failed.length) console.warn("Routine delete partial:", failed.map((f) => f.reason?.code));
- }
+ if (failed.length) console.warn("Routine delete partial:", failed.map((x) => x.reason?.code));
 
  const token = readToken();
  if (token) {
- const ctx = buildUserContext([], next);
+ const ctx = buildUserContext([], habits.filter((h) => h.id !== habitId));
  syncNow(token, { routines: ctx.routines });
  }
- setDeleteModal(null);
  };
 
  const handleCheckInToday = async (habit) => {
@@ -458,12 +476,29 @@ export default function HabitTracker({ focusRoutine = "" }) {
  if (user) {
  try {
  await updateDoc(doc(db, `users/${user.uid}/routines`, habit.id), { completedDates: arrayUnion(key) });
+ showToast("Checked in today", () => undoCheckIn(habit.id));
  } catch (err) {
  console.error("Check-in failed:", err?.code || err?.message);
  }
  return;
  }
  const next = habits.map((h) => h.id === habit.id ? { ...h, completedDates: nextDates } : h);
+ setHabits(next);
+ persistGuestHabits(next);
+ showToast("Checked in today", () => undoCheckIn(habit.id));
+ };
+
+ const undoCheckIn = async (habitId) => {
+ const key = todayKey();
+ if (user) {
+ try {
+ await updateDoc(doc(db, `users/${user.uid}/routines`, habitId), { completedDates: arrayRemove(key) });
+ } catch (err) {
+ console.error("Undo check-in failed:", err?.code || err?.message);
+ }
+ return;
+ }
+ const next = habits.map((h) => h.id === habitId ? { ...h, completedDates: (h.completedDates || []).filter((d) => d !== key) } : h);
  setHabits(next);
  persistGuestHabits(next);
  };
@@ -653,17 +688,27 @@ export default function HabitTracker({ focusRoutine = "" }) {
             <div className="h-2 w-full rounded-full bg-black/[0.06] overflow-hidden mb-4">
               <div className="h-full rounded-full bg-forest transition-all duration-700" style={{ width: `${Math.min(100, (doneCount / (habit.duration || 28)) * 100)}%` }} />
             </div>
-            <button
-              onClick={() => handleCheckInToday(habit)}
-              disabled={doneToday}
-              className={`w-full py-3 rounded-lg font-mono text-sm uppercase tracking-[0.06em] transition-colors ${
-                doneToday
-                  ? "bg-forest text-white cursor-default"
-                  : "bg-card border border-line text-ink hover:border-line-strong"
-              }`}
-            >
-              {doneToday ? "✓ Done Today · Next day unlocks tomorrow" : "Mark today done"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleCheckInToday(habit)}
+                disabled={doneToday}
+                className={`flex-1 py-3 rounded-lg font-mono text-sm uppercase tracking-[0.06em] transition-colors ${
+                  doneToday
+                    ? "bg-forest text-white cursor-default"
+                    : "bg-card border border-line text-ink hover:border-line-strong"
+                }`}
+              >
+                {doneToday ? "✓ Done Today · Next day unlocks tomorrow" : "Mark today done"}
+              </button>
+              {doneToday && (
+                <button
+                  onClick={() => undoCheckIn(habit.id)}
+                  className="px-4 py-3 rounded-lg border border-line font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+                >
+                  Undo
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Tasks & timers */}
@@ -814,28 +859,14 @@ export default function HabitTracker({ focusRoutine = "" }) {
  )}
  </AnimatePresence>
 
- {/* ===== DELETE MODAL (In-App, portaled) ===== */}
- {mounted && createPortal(
- <AnimatePresence>
- {deleteModal && (
- <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/40" onClick={() => setDeleteModal(null)} />
- <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="relative z-10 w-full max-w-sm bg-card rounded-3xl p-8 border border-line shadow-2xl text-center">
- <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-5">
- <Trash2 className="w-6 h-6 text-red-500" />
- </div>
- <h4 className="text-lg font-semibold text-ink uppercase tracking-tight mb-2">Delete &quot;{deleteModal.habitName}&quot;?</h4>
- <p className="text-sm text-ink-soft font-medium mb-8">All streak data and history will be permanently lost.</p>
- <div className="flex items-center gap-3">
- <button onClick={() => setDeleteModal(null)} className="flex-1 py-3.5 bg-black/[0.04] border border-line rounded-xl text-sm font-medium uppercase tracking-[0.06em] text-ink-soft hover:bg-black/[0.05] transition-all active:scale-95">Cancel</button>
- <button onClick={() => handleDeleteHabit(deleteModal.id)} className="flex-1 py-3.5 bg-red-500 rounded-xl text-sm font-medium uppercase tracking-[0.06em] text-white hover:bg-red-600 transition-all active:scale-95 shadow-lg shadow-red-100">Delete</button>
- </div>
- </motion.div>
- </div>
- )}
- </AnimatePresence>,
- document.body
- )}
+ <ConfirmModal
+ open={!!deleteModal}
+ title={deleteModal ? `Delete "${deleteModal.habitName}"?` : "Delete routine?"}
+ message="It moves to Recently Deleted for 24 hours, so you can undo or restore it."
+ confirmLabel="Delete routine"
+ onCancel={() => setDeleteModal(null)}
+ onConfirm={() => handleDeleteHabit(deleteModal.id)}
+ />
 
  {/* ===== RELAPSE MODAL ===== */}
  <AnimatePresence>
