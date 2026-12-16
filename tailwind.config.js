@@ -8,35 +8,41 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        primary: "#0a0a0a",
-        accent: "#6366f1",
-        "accent-light": "#818cf8",
-        "accent-glow": "#a5b4fc",
-        surface: "#f8fafc",
-        "surface-alt": "#f1f5f9",
-        border: "#e2e8f0",
+        canvas: "#F6F4EF",
+        card: "#FFFFFF",
+        ink: "#141413",
+        "ink-soft": "#47443E",
+        line: "#D8D2C7",
+        "line-strong": "#C0B8A9",
+        forest: "#1B3B2B",
+        bronze: "#8C5A2B",
+        "bronze-soft": "#A97B45",
+        emerald: "#1F7A4D",
+        amber: "#A6701F",
+        crimson: "#A63D2F",
       },
       fontFamily: {
-        display: ["Space Grotesk", "sans-serif"],
-        default: ["Inter", "sans-serif"],
+        display: ['"DM Serif Display"', "Georgia", "serif"],
+        sans: ['"DM Sans"', "system-ui", "sans-serif"],
+        mono: ['"DM Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
       keyframes: {
-        blobFloat: {
-          "0%, 100%": { transform: "translate(0, 0) scale(1)" },
-          "33%": { transform: "translate(30px, -20px) scale(1.05)" },
-          "66%": { transform: "translate(-20px, 20px) scale(0.95)" },
+        fadeRise: {
+          "0%": { opacity: "0", transform: "translateY(12px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
         },
-        scanDown: {
-          "0%": { transform: "translateY(-300px)", opacity: "0" },
-          "20%": { opacity: "1" },
-          "80%": { opacity: "1" },
-          "100%": { transform: "translateY(300px)", opacity: "0" },
+        revealLine: {
+          "0%": { transform: "scaleX(0)" },
+          "100%": { transform: "scaleX(1)" },
         },
       },
       animation: {
-        blob: "blobFloat 20s ease-in-out infinite",
-        "blob-reverse": "blobFloat 25s ease-in-out infinite reverse",
-        scan: "scanDown 3s cubic-bezier(0.4, 0, 0.2, 1) infinite",
+        "fade-rise": "fadeRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both",
+        "reveal-line": "revealLine 1.2s cubic-bezier(0.22, 1, 0.36, 1) both",
+      },
+      boxShadow: {
+        panel: "0 24px 80px rgba(20,20,19,0.10)",
+        card: "0 1px 2px rgba(20,20,19,0.04), 0 8px 24px rgba(20,20,19,0.05)",
       },
     },
   },

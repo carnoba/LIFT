@@ -2,116 +2,97 @@
 
 import { motion } from "framer-motion";
 import { FADE_DOWN_ANIMATION_VARIANTS } from "@/lib/constants";
-import { useUIStore, useSessionStore } from "@/lib/store";
-import { auth, googleProvider, setPersistence, browserLocalPersistence } from "@/lib/firebase";
-import { signInWithPopup } from "firebase/auth";
-import { Upload, Sparkles, ArrowRight, Calendar, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useUIStore } from "@/lib/store";
+import { ArrowRight, ArrowUpRight, ScanFace } from "lucide-react";
+
+const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
 
 export default function Hero() {
   const setUploadOpen = useUIStore((s) => s.setUploadModalOpen);
-  const { user } = useSessionStore();
-
-  const [redirecting, setRedirecting] = useState(false);
-
-  const setAuthModalOpen = useUIStore((s) => s.setAuthModalOpen);
-
-  const handleCTA = () => {
-    if (!user) {
-      setAuthModalOpen(true);
-      return;
-    }
-    setUploadOpen(true);
-  };
 
   return (
     <motion.div
-      className="z-10 max-w-3xl px-6 xl:px-0 text-center flex flex-col items-center"
+      className="z-10 w-full max-w-5xl px-2 md:px-0 flex flex-col items-start text-left"
       initial="hidden"
       whileInView="show"
       animate="show"
       viewport={{ once: true }}
       variants={{
         hidden: {},
-        show: {
-          transition: {
-            staggerChildren: 0.15,
-            delayChildren: 2.5,
-          },
-        },
+        show: { transition: { staggerChildren: 0.14, delayChildren: 2.5 } },
       }}
     >
-      {/* Badge */}
-      <motion.div
-        variants={FADE_DOWN_ANIMATION_VARIANTS}
-        className="mb-6 inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-indigo-100 bg-indigo-50/50 text-indigo-500 text-xs font-semibold tracking-wide"
-      >
-        <Sparkles className="w-3.5 h-3.5" />
-        AI-Powered Evolution System
+      <motion.div variants={FADE_DOWN_ANIMATION_VARIANTS} className="flex items-center gap-4 mb-10">
+        <span className="h-px w-10 bg-bronze/70" />
+        <span className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">
+          Open source &middot; Privacy first
+        </span>
       </motion.div>
 
-      {/* Headline */}
       <motion.h1
-        className="font-display text-5xl md:text-7xl lg:text-8xl text-slate-900 tracking-[-0.03em] leading-[1.05]"
+        className="font-display text-[clamp(2.75rem,7.2vw,6.5rem)] leading-[0.95] tracking-[-0.03em] text-ink max-w-4xl"
         variants={FADE_DOWN_ANIMATION_VARIANTS}
       >
-        Unlock Your
+        Your face and posture,
         <br />
-        <span className="bg-gradient-to-r from-indigo-500 via-violet-500 to-purple-500 bg-clip-text text-transparent">
-          Peak Potential
-        </span>
+        <span className="italic text-bronze">measured on your device.</span>
       </motion.h1>
 
-      {/* Subtitle */}
-      <motion.p
-        className="mt-6 text-slate-500 text-base md:text-lg max-w-lg font-medium leading-relaxed"
-        variants={FADE_DOWN_ANIMATION_VARIANTS}
-      >
-        Upload a photo to analyze your facial structure, get personalized insights, and receive your 30-day evolutionary roadmap.
-      </motion.p>
-
-      {/* CTA */}
-      <motion.div variants={FADE_DOWN_ANIMATION_VARIANTS} className="mt-10 flex flex-col items-center gap-4">
-        <div className="flex flex-col sm:flex-row gap-4 items-center justify-center">
-          <button
-            onClick={handleCTA}
-            disabled={redirecting}
-            className="group relative flex items-center gap-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white px-8 py-4 rounded-2xl font-semibold text-sm transition-all hover:shadow-2xl hover:shadow-indigo-200/50 hover:scale-[1.02] active:scale-[0.98] overflow-hidden disabled:opacity-70"
-          >
-            <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-violet-700 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <Upload className="w-4 h-4 relative z-10" />
-            <span className="relative z-10">Start Your Analysis</span>
-            <ArrowRight className="w-4 h-4 relative z-10 group-hover:translate-x-0.5 transition-transform" />
-          </button>
-
-          {user && (
-            <button
-              onClick={() => useUIStore.getState().setGalleryOpen(true)}
-              className="group flex items-center gap-2 px-8 py-4 rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
-            >
-              <Calendar className="w-4 h-4 text-indigo-500" />
-              My Gallery
-            </button>
-          )}
-        </div>
-
-        <p className="text-xs font-medium text-slate-300 tracking-wide">
-          Free · Professional Local Analysis
-        </p>
-      </motion.div>
-
-      {/* Feature pills */}
       <motion.div
         variants={FADE_DOWN_ANIMATION_VARIANTS}
-        className="mt-16 flex flex-wrap justify-center gap-3"
+        className="mt-10 grid grid-cols-1 md:grid-cols-[1fr_auto] gap-8 md:gap-16 items-end w-full max-w-4xl"
       >
-        {["Facial Analysis", "Evolution Roadmap", "Actionable Insights", "AI-Powered"].map((f) => (
-          <span
-            key={f}
-            className="px-4 py-2 rounded-full bg-white border border-slate-100 text-xs font-medium text-slate-500 shadow-sm"
-          >
-            {f}
-          </span>
+        <p className="text-ink-soft text-base md:text-lg leading-relaxed max-w-xl">
+          L1FT reads facial and posture geometry locally with MediaPipe, then hands
+          clean metrics to the AI agent you already use. No image uploads, no
+          subscription, no lock-in.
+        </p>
+        <div className="flex items-center gap-3 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">
+          <ScanFace className="w-4 h-4 text-bronze" />
+          <span className="tabular">19-point geometry</span>
+        </div>
+      </motion.div>
+
+      <motion.div
+        variants={FADE_DOWN_ANIMATION_VARIANTS}
+        className="mt-12 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 w-full sm:w-auto"
+      >
+        <button
+          onClick={() => setUploadOpen(true)}
+          className="group inline-flex items-center justify-center gap-3 bg-forest text-white px-8 py-4 rounded-full font-mono text-sm uppercase tracking-[0.06em] transition-colors duration-300 hover:bg-[#254D38] active:scale-[0.98] w-full sm:w-auto"
+        >
+          <span>Start Free Scan</span>
+          <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
+        </button>
+        <a
+          href="#showcase"
+          className="inline-flex items-center justify-center gap-3 px-6 py-4 rounded-full border border-line-strong text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-ink/30 transition-colors duration-300 w-full sm:w-auto"
+        >
+          View Sample Report
+        </a>
+        <a
+          href={GITHUB}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center justify-center gap-2 px-2 py-4 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink transition-colors w-full sm:w-auto"
+        >
+          GitHub / Open Source <ArrowUpRight className="w-4 h-4" />
+        </a>
+      </motion.div>
+
+      <motion.div
+        variants={FADE_DOWN_ANIMATION_VARIANTS}
+        className="mt-20 w-full max-w-4xl grid grid-cols-1 sm:grid-cols-3 gap-px bg-black/[0.06] border border-line"
+      >
+        {[
+          { label: "On-device", value: "Images never leave the browser" },
+          { label: "Open data", value: "JSON context, MCP-ready" },
+          { label: "Free forever", value: "No tiers, no paywall" },
+        ].map((item) => (
+          <div key={item.label} className="bg-canvas px-5 py-5 md:px-6 md:py-6">
+            <p className="font-mono text-sm uppercase tracking-[0.06em] text-bronze/90 mb-2">{item.label}</p>
+            <p className="text-sm text-ink/85 tracking-wide leading-relaxed">{item.value}</p>
+          </div>
         ))}
       </motion.div>
     </motion.div>

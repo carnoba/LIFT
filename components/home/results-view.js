@@ -2,41 +2,32 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { STAGGER_CHILDREN_VARIANTS, FADE_UP_ANIMATION_VARIANTS } from "@/lib/constants";
-import { 
-  RefreshCcw, 
-  Share2, 
-  X as CloseIcon, 
-  Activity,
-  Bot,
-  Shield,
-  Zap,
-  ChevronRight,
-  ArrowLeft
-} from "lucide-react";
+import { RefreshCcw, Share2, X as CloseIcon, ArrowLeft, ArrowRight, Copy, Check, ArrowUpRight } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState, useEffect } from "react";
+import { buildAgentContext } from "@/lib/agent-context";
+import { readLocal } from "@/lib/local-store";
 
 const ShareCard = dynamic(() => import("./share-card"), { ssr: false });
 
-function BalanceMeter({ label, status, value = 75, color = "from-indigo-500 to-violet-500" }) {
+function MetricRow({ label, status, display, bar = 0 }) {
+  const width = Math.max(0, Math.min(100, bar));
   return (
-    <motion.div
-      variants={FADE_UP_ANIMATION_VARIANTS}
-      className="bg-white/5 backdrop-blur-sm p-4 md:p-6 rounded-2xl md:rounded-3xl border border-white/10 relative overflow-hidden group hover:bg-white/[0.08] transition-all w-full"
-    >
-      <div className="flex items-center justify-between mb-3 md:mb-4">
-        <span className="text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] text-white/40">{label}</span>
-        <span className="text-[10px] md:text-xs font-bold text-white px-2.5 py-1 bg-white/10 rounded-full border border-white/10">
-          {status}
-        </span>
+    <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="py-4 border-b border-line last:border-0">
+      <div className="flex items-baseline justify-between gap-4 mb-3">
+        <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">{label}</span>
+        <div className="flex items-baseline gap-3">
+          <span className="text-sm text-ink/80">{status}</span>
+          <span className="font-mono text-sm text-bronze tabular">{display}</span>
+        </div>
       </div>
-      <div className="h-1.5 md:h-2 w-full bg-white/5 rounded-full overflow-hidden relative">
+      <div className="h-px w-full bg-black/[0.06] relative">
         <motion.div
           initial={{ width: 0 }}
-          animate={{ width: `${value}%` }}
-          transition={{ duration: 2, ease: "circOut" }}
-          className={`h-full bg-gradient-to-r ${color} rounded-full`}
+          animate={{ width: `${width}%` }}
+          transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute inset-y-0 left-0 bg-bronze"
         />
       </div>
     </motion.div>
@@ -46,180 +37,316 @@ function BalanceMeter({ label, status, value = 75, color = "from-indigo-500 to-v
 function LandmarkGlow({ image, result, isSticky = false }) {
   const landmarks = result.rawLandmarks || [];
   return (
-    <div className={`relative overflow-hidden border border-white/10 shadow-3xl bg-black group ${isSticky ? 'rounded-2xl shadow-indigo-500/20' : 'rounded-[32px] md:rounded-[40px]'}`}>
-       <img src={image} alt="Analysis Target" className={`w-full object-cover opacity-60 mix-blend-luminosity transition-all group-hover:opacity-40 ${isSticky ? 'aspect-square max-h-24' : 'aspect-[4/5]'}`} />
-       {landmarks.length > 0 && !isSticky && (
-         <svg viewBox="0 0 1 1" className="absolute inset-0 w-full h-full pointer-events-none drop-shadow-[0_0_8px_#6366f155]">
-            <path d={`M ${landmarks[10].x} ${landmarks[10].y} L ${landmarks[152].x} ${landmarks[152].y} M ${landmarks[234].x} ${landmarks[234].y} L ${landmarks[454].x} ${landmarks[454].y}`} stroke="#818CF8" strokeWidth="0.0015" fill="none" className="opacity-30" />
-            {landmarks.slice(0, 50).map((l, i) => (
-               i % 5 === 0 && <circle key={i} cx={l.x} cy={l.y} r="0.0015" fill="#818CF8" className="opacity-40 animate-pulse" />
-            ))}
-         </svg>
-       )}
-       {!isSticky && (
-         <div className="absolute top-4 left-4 md:top-6 md:left-6 px-3 py-1.5 md:px-4 md:py-1.5 bg-white/10 backdrop-blur-md rounded-full border border-white/20 flex items-center gap-1.5 md:gap-2">
-            <Activity className="w-3 h-3 md:w-3.5 md:h-3.5 text-indigo-400" />
-            <span className="text-[8px] md:text-[10px] font-black text-white italic tracking-[0.2em] uppercase leading-none mt-[1px]">Biometric Scan</span>
-         </div>
-       )}
+    <div className={`relative overflow-hidden border border-line bg-black ${isSticky ? "rounded-xl" : "rounded-2xl"}`}>
+      <img
+        src={image}
+        alt="Analysis subject"
+        className={`w-full object-cover grayscale contrast-[1.05] opacity-80 ${isSticky ? "aspect-square max-h-24" : "aspect-[4/5]"}`}
+      />
+      {landmarks.length > 0 && !isSticky && (
+        <svg viewBox="0 0 1 1" className="absolute inset-0 w-full h-full pointer-events-none">
+          <path
+            d={`M ${landmarks[10].x} ${landmarks[10].y} L ${landmarks[152].x} ${landmarks[152].y} M ${landmarks[234].x} ${landmarks[234].y} L ${landmarks[454].x} ${landmarks[454].y}`}
+            stroke="#C6A87C"
+            strokeWidth="0.0012"
+            fill="none"
+            opacity="0.55"
+          />
+          {landmarks.slice(0, 60).map((l, i) =>
+            i % 4 === 0 ? <circle key={i} cx={l.x} cy={l.y} r="0.0012" fill="#C6A87C" opacity="0.45" /> : null
+          )}
+        </svg>
+      )}
+      {!isSticky && (
+        <div className="absolute top-4 left-4 px-3 py-2 bg-black/55 backdrop-blur-sm border border-white/20 rounded-full flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-bronze" />
+          <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink/80">Landmark map</span>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function ResultsView({ result, image, onReset }) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportMarkdown, setExportMarkdown] = useState("");
+  const [copied, setCopied] = useState(false);
   const [showStickyPreview, setShowStickyPreview] = useState(false);
-  
+
+  const openExport = () => {
+    const { markdown } = buildAgentContext({
+      scan: { analysis: result, timestamp: Date.now() },
+      goal: readLocal("goal", "Structure"),
+      routines: readLocal("habits", []),
+    });
+    setExportMarkdown(markdown);
+    setExportOpen(true);
+  };
+
+  const copyExport = async () => {
+    try {
+      await navigator.clipboard.writeText(exportMarkdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const launchAgent = async (agent) => {
+    const prompt = encodeURIComponent(exportMarkdown);
+    if (agent === "ChatGPT") window.open(`https://chatgpt.com/?q=${prompt}`, "_blank", "noopener");
+    else if (agent === "Claude") window.open(`https://claude.ai/new?q=${prompt}`, "_blank", "noopener");
+    else {
+      try { await navigator.clipboard.writeText(exportMarkdown); } catch {}
+      window.open("https://chat.deepseek.com/", "_blank", "noopener");
+    }
+  };
+
   const metrics = result.metrics || {
-    symmetry_balance: "Optimal",
-    feature_definition: "Sharp",
-    overall_harmony: "Balanced"
+    symmetry_balance: "Balanced",
+    feature_definition: "Defined",
+    overall_harmony: "Balanced",
   };
 
   useEffect(() => {
     const handleScroll = () => {
-      // Show sticky preview only on mobile when scrolled past the main image
-      if (window.innerWidth < 1024) {
-        setShowStickyPreview(window.scrollY > 400);
-      }
+      if (window.innerWidth < 1024) setShowStickyPreview(window.scrollY > 400);
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  const report = Array.isArray(result.report) ? result.report : [];
+  const legacyRows = [
+    { key: "symmetry", label: "Symmetry balance", status: metrics.symmetry_balance, score: result.symmetry?.score },
+    { key: "jaw", label: "Feature definition", status: metrics.feature_definition, score: result.jawline?.score },
+    { key: "harmony", label: "Overall harmony", status: metrics.overall_harmony, score: result.eyes?.score },
+  ]
+    .filter((r) => typeof r.score === "number")
+    .map((r) => ({ ...r, display: r.score.toFixed(1), bar: r.score * 10 }));
+  const rows = report.length ? report : legacyRows;
+  const overall = result.overall_score != null
+    ? Number(result.overall_score).toFixed(1)
+    : rows.length
+      ? (rows.reduce((sum, r) => sum + (r.score || 0), 0) / rows.length).toFixed(1)
+      : "–";
+
   return (
     <motion.div
-      className="w-full max-w-6xl mx-auto py-8 md:py-12 px-4 md:px-6 bg-[#020617] min-h-screen text-white rounded-[40px] md:rounded-[56px] border border-white/5 shadow-inner relative"
+      className="w-full max-w-6xl mx-auto py-8 md:py-10 px-1 md:px-4"
       initial="hidden"
       animate="show"
       variants={STAGGER_CHILDREN_VARIANTS}
     >
-      {/* ===== STICKY MOBILE PREVIEW ===== */}
       <AnimatePresence>
         {showStickyPreview && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.9 }}
-            className="fixed top-4 right-4 z-50 lg:hidden w-24 border border-white/20 rounded-2xl overflow-hidden shadow-2xl backdrop-blur-xl bg-black/50"
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="fixed top-4 right-4 z-50 lg:hidden w-20 border border-line rounded-xl overflow-hidden shadow-panel bg-black"
           >
             <LandmarkGlow image={image} result={result} isSticky={true} />
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Action Header with BACK button */}
-      <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="flex flex-col-reverse sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 md:mb-16 px-2 md:px-4">
-        <button onClick={onReset} className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-3.5 md:py-3 bg-white/5 border border-white/10 text-[10px] font-black hover:bg-white/10 transition-all rounded-xl uppercase italic tracking-widest text-white/60 active:scale-95 touch-manipulation">
-          <ArrowLeft className="w-3 h-3" /> Back
+      <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10 border-b border-line pb-6">
+        <button
+          onClick={onReset}
+          className="inline-flex items-center gap-2 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft hover:text-ink transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Back
         </button>
-        <div className="flex items-center gap-2 md:gap-3 w-full sm:w-auto">
-          <button onClick={onReset} className="flex-1 sm:flex-none flex items-center justify-center gap-2 md:gap-2.5 px-4 md:px-5 py-3.5 md:py-3 bg-white/5 border border-white/10 text-[9px] md:text-[10px] font-black hover:bg-white/10 transition-all rounded-xl uppercase italic tracking-widest text-white/40 active:scale-95 touch-manipulation">
-            <RefreshCcw className="w-3 h-3" /> <span className="hidden sm:inline">New Scan</span>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onReset}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.18em] hover:text-ink hover:border-line-strong transition-colors"
+          >
+            <RefreshCcw className="w-3.5 h-3.5" /> New scan
           </button>
-          <button onClick={() => setShareModalOpen(true)} className="flex-1 sm:flex-none flex items-center justify-center gap-2 md:gap-2.5 px-6 py-3.5 md:py-3 bg-[#ccff00] text-black text-[9px] md:text-[10px] font-black hover:bg-[#b8e600] transition-all rounded-xl uppercase italic tracking-widest shadow-lg shadow-[#ccff00]/20 active:scale-95 touch-manipulation">
-            <Share2 className="w-3 h-3" /> Share
+          <button
+            onClick={openExport}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.06em] hover:text-ink hover:border-line-strong transition-colors"
+          >
+            <ArrowUpRight className="w-3.5 h-3.5" /> Export
+          </button>
+          <button
+            onClick={() => setShareModalOpen(true)}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-bronze transition-colors"
+          >
+            <Share2 className="w-3.5 h-3.5" /> Share
           </button>
         </div>
       </motion.div>
 
-      {/* Share Modal */}
+      <AnimatePresence>
+        {exportOpen && (
+          <div className="fixed inset-0 z-[210]">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setExportOpen(false)}
+              className="absolute inset-0 bg-ink/35 backdrop-blur-sm"
+            />
+            <motion.aside
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", stiffness: 320, damping: 34 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick export"
+              className="absolute right-0 top-0 bottom-0 w-full sm:w-[420px] bg-card border-l border-line p-6 md:p-8 overflow-y-auto"
+            >
+              <div className="flex items-center justify-between mb-6">
+                <div>
+                  <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-1">Quick export</p>
+                  <h3 className="font-display text-2xl text-ink tracking-[-0.01em]">Send to your agent</h3>
+                </div>
+                <button
+                  onClick={() => setExportOpen(false)}
+                  aria-label="Close export drawer"
+                  className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-ink hover:border-line-strong transition-colors"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+
+              <pre className="bg-canvas border border-line rounded-xl p-4 font-mono text-sm leading-relaxed text-ink whitespace-pre-wrap max-h-[260px] overflow-y-auto mb-5">
+                {exportMarkdown}
+              </pre>
+
+              <button
+                onClick={copyExport}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors mb-2"
+              >
+                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copied ? "Copied" : "Copy Context Markdown"}
+              </button>
+              {["ChatGPT", "Claude", "DeepSeek"].map((a) => (
+                <button
+                  key={a}
+                  onClick={() => launchAgent(a)}
+                  className="w-full inline-flex items-center justify-between gap-2 px-4 py-3 rounded-full border border-line text-ink font-mono text-sm uppercase tracking-[0.06em] hover:border-line-strong transition-colors mt-2"
+                >
+                  Open in {a} <ArrowUpRight className="w-4 h-4 text-bronze" />
+                </button>
+              ))}
+              <p className="text-sm text-ink-soft mt-5 leading-relaxed">
+                DeepSeek has no prompt parameter, so the context is copied to your clipboard first.
+              </p>
+              <Link href="/connect" className="inline-flex items-center gap-1.5 mt-5 font-mono text-sm uppercase tracking-[0.06em] text-bronze hover:underline">
+                More ways to connect <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+
       <AnimatePresence>
         {shareModalOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-slate-950/95 backdrop-blur-xl" onClick={() => setShareModalOpen(false)} />
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="relative z-[210] w-full max-w-md bg-white rounded-[40px] md:rounded-[48px] p-6 md:p-8">
-              <button onClick={() => setShareModalOpen(false)} className="absolute top-6 right-6 md:top-8 md:right-8 w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors touch-manipulation">
-                <CloseIcon className="w-5 h-5" />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setShareModalOpen(false)} />
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="relative z-[210] w-full max-w-md bg-card rounded-2xl border border-line p-6 md:p-8">
+              <button onClick={() => setShareModalOpen(false)} className="absolute top-5 right-5 w-9 h-9 border border-line rounded-full flex items-center justify-center text-ink-soft hover:text-ink transition-colors">
+                <CloseIcon className="w-4 h-4" />
               </button>
-              <div className="flex flex-col items-center">
-                <h2 className="text-xl md:text-2xl font-black text-slate-900 mb-6 md:mb-8 italic uppercase tracking-tighter">Evolution Card</h2>
-                <ShareCard result={result} image={image} />
-              </div>
+              <p className="font-mono text-sm uppercase tracking-[0.1em] text-bronze mb-3">Export</p>
+              <h2 className="text-2xl font-display text-ink mb-6">Share card</h2>
+              <ShareCard result={result} image={image} />
             </motion.div>
           </div>
         )}
       </AnimatePresence>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-16 items-start">
-        {/* Left: Biometric Analysis */}
-        <div className="col-span-1 lg:col-span-5 space-y-6 md:space-y-10 w-full">
-           <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="w-full">
-              <LandmarkGlow image={image} result={result} />
-           </motion.div>
-           <div className="space-y-3 md:space-y-4 w-full">
-              <BalanceMeter label="Symmetry Balance" status={metrics.symmetry_balance} value={metrics.symmetry_balance === "Elite" ? 95 : 75} color="from-indigo-500 to-indigo-600" />
-              <BalanceMeter label="Feature Definition" status={metrics.feature_definition} value={metrics.feature_definition === "Sharp" ? 92 : 65} color="from-violet-500 to-violet-600" />
-              <BalanceMeter label="Overall Harmony" status={metrics.overall_harmony} value={metrics.overall_harmony === "Balanced" ? 88 : 72} color="from-purple-500 to-purple-600" />
-           </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+        <div className="col-span-1 lg:col-span-5 space-y-8">
+          <motion.div variants={FADE_UP_ANIMATION_VARIANTS}>
+            <LandmarkGlow image={image} result={result} />
+          </motion.div>
+
+          <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="border border-line rounded-2xl p-6 bg-canvas">
+            <div className="flex items-baseline justify-between mb-6">
+              <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft">Measurements</p>
+              <p className="font-mono text-sm text-ink-soft tabular">index <span className="text-bronze ml-2">{overall}</span></p>
+            </div>
+            {rows.map((m) => (
+              <MetricRow key={m.key} label={m.label} status={m.status} display={m.display} bar={m.bar} />
+            ))}
+          </motion.div>
         </div>
 
-        {/* Right: Evolution Report & Coach CTA */}
-        <div className="col-span-1 lg:col-span-7 space-y-8 md:space-y-10 pt-2 lg:pt-0 w-full">
-            {/* Analysis Summary */}
-            <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="p-6 sm:p-8 md:p-10 rounded-[32px] md:rounded-[48px] border border-white/5 bg-white/[0.01] backdrop-blur-3xl relative overflow-hidden group w-full">
-               <div className="absolute top-0 right-0 w-24 h-24 md:w-32 md:h-32 bg-indigo-500/5 rounded-full blur-3xl" />
-               <span className="text-[9px] md:text-[10px] font-black text-indigo-500 uppercase tracking-[0.5em] mb-4 md:mb-6 block italic">Scan Verified</span>
-               <h2 className="text-[clamp(1.75rem,5vw,3rem)] md:text-5xl lg:text-6xl font-black italic text-white uppercase tracking-tighter mb-2 md:mb-4 leading-[0.85]">
-                  Aesthetic Level:
-               </h2>
-               <h2 className="text-[clamp(2rem,6vw,3.75rem)] md:text-5xl lg:text-6xl font-black italic text-[#ccff00] uppercase tracking-tighter mb-6 md:mb-8 leading-[0.85] break-words">
-                  {result.aesthetic_profile?.archetype || "Rising Star"}.
-               </h2>
-               <div className="h-px w-full bg-gradient-to-r from-white/10 to-transparent mb-6 md:mb-8" />
-               <p className="text-base md:text-lg font-medium text-white/50 leading-relaxed italic mb-8 md:mb-10">
-                  "{result.coach_notes || "Biometric data indexed. Facial symmetry and jawline definition profiles are ready for optimization."}"
-               </p>
+        <div className="col-span-1 lg:col-span-7 space-y-8">
+          <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="border border-line rounded-2xl p-7 md:p-10 bg-[#FBFAF7]">
+            <div className="flex items-center gap-4 mb-8">
+              <span className="font-mono text-sm uppercase tracking-[0.1em] text-bronze">Profile</span>
+              <span className="h-px flex-1 bg-line" />
+              <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft tabular">verified</span>
+            </div>
 
-               <div className="flex flex-wrap gap-2 md:gap-3 mb-10 md:mb-12">
-                  {result.aesthetic_profile?.strengths?.map((s, i) => (
-                    <div key={i} className="px-3 md:px-4 py-2 bg-white/5 border border-white/10 rounded-xl text-[9px] md:text-[10px] font-black text-emerald-400 uppercase tracking-widest italic flex items-center gap-1.5 md:gap-2 whitespace-normal break-words">
-                       <span className="w-1 h-1 md:w-1.5 md:h-1.5 bg-emerald-500 rounded-full animate-pulse shrink-0" />
-                       <span className="leading-tight">{s}</span>
-                    </div>
+            <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-4">Aesthetic archetype</p>
+            <h2 className="font-display text-4xl md:text-6xl text-ink tracking-[-0.02em] leading-[0.95] mb-8">
+              {result.aesthetic_profile?.archetype || "Unclassified"}.
+            </h2>
+
+            <p className="text-ink-soft text-base md:text-lg leading-relaxed max-w-2xl border-l border-bronze/40 pl-5">
+              {result.coach_notes || "Measurements recorded. Symmetry and definition readings are ready to export or track in a routine."}
+            </p>
+
+            <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div>
+                <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-4">Strengths</p>
+                <ul className="space-y-3">
+                  {(result.aesthetic_profile?.strengths?.length ? result.aesthetic_profile.strengths : ["Awaiting analysis"]).map((s, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm text-ink/85">
+                      <span className="mt-2 w-1 h-1 rounded-full bg-bronze shrink-0" />
+                      <span>{s}</span>
+                    </li>
                   ))}
-                  {result.aesthetic_profile?.growth_areas?.map((g, i) => (
-                    <div key={i} className="px-3 md:px-4 py-2 bg-white/5 border border-white/10 rounded-xl text-[9px] md:text-[10px] font-black text-indigo-400 uppercase tracking-widest italic flex items-center gap-1.5 md:gap-2 whitespace-normal break-words">
-                       <span className="w-1 h-1 md:w-1.5 md:h-1.5 bg-indigo-500 rounded-full shrink-0" />
-                       <span className="leading-tight">{g}</span>
-                    </div>
+                </ul>
+              </div>
+              <div>
+                <p className="font-mono text-sm uppercase tracking-[0.08em] text-ink-soft mb-4">Focus areas</p>
+                <ul className="space-y-3">
+                  {(result.aesthetic_profile?.growth_areas?.length ? result.aesthetic_profile.growth_areas : ["Awaiting analysis"]).map((g, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm text-ink-soft">
+                      <span className="mt-2 w-1 h-1 rounded-full bg-white/30 shrink-0" />
+                      <span>{g}</span>
+                    </li>
                   ))}
-               </div>
-               <div className="flex flex-wrap items-center gap-4 md:gap-6 opacity-40">
-                  <div className="flex items-center gap-1.5 md:gap-2">
-                     <Shield className="w-3 h-3 text-indigo-400" />
-                     <span className="text-[8px] font-black uppercase tracking-widest">Secure Data</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 md:gap-2">
-                     <Zap className="w-3 h-3 text-[#ccff00]" />
-                     <span className="text-[8px] font-black uppercase tracking-widest">Neural Indexed</span>
-                  </div>
-               </div>
-            </motion.div>
+                </ul>
+              </div>
+            </div>
 
-            {/* CONSULT COACH CTA — MOBILE OPTIMIZED */}
-            <motion.div variants={FADE_UP_ANIMATION_VARIANTS}>
-               <Link href="/coach" className="group relative flex flex-col items-center gap-6 md:gap-10 p-8 md:p-12 rounded-[32px] md:rounded-[56px] bg-slate-900/80 backdrop-blur-2xl border border-indigo-500/20 shadow-[0_30px_80px_-20px_rgba(79,70,229,0.3)] md:shadow-[0_50px_120px_-30px_rgba(79,70,229,0.4)] hover:-translate-y-2 transition-all duration-500 overflow-hidden w-full touch-manipulation">
-                  {/* Glow effects */}
-                  <div className="absolute top-0 left-0 w-32 h-32 md:w-48 md:h-48 bg-indigo-500/10 rounded-full blur-[60px] md:blur-[80px] -ml-16 -mt-16 md:-ml-24 md:-mt-24 group-hover:bg-indigo-500/20 transition-all duration-700" />
-                  <div className="absolute bottom-0 right-0 w-32 h-32 md:w-48 md:h-48 bg-[#ccff00]/5 rounded-full blur-[60px] md:blur-[80px] -mr-16 -mb-16 md:-mr-24 md:-mb-24 group-hover:bg-[#ccff00]/15 transition-all duration-700" />
+            <div className="mt-10 pt-6 border-t border-line flex flex-wrap gap-x-8 gap-y-3 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">
+              <span>Private record</span>
+              <span className="tabular">Landmarks indexed</span>
+            </div>
+          </motion.div>
 
-                  <div className="relative z-10 w-16 h-16 md:w-24 md:h-24 bg-white/5 backdrop-blur-md rounded-[24px] md:rounded-[36px] border border-white/10 flex items-center justify-center text-[#ccff00] shadow-2xl group-hover:rotate-12 transition-transform duration-500">
-                     <Bot className="w-8 h-8 md:w-12 md:h-12" />
-                  </div>
-                  <div className="relative z-10 text-center space-y-2 md:space-y-3">
-                     <h3 className="text-2xl md:text-4xl font-black italic uppercase tracking-tighter text-white leading-none">Consult Your Coach</h3>
-                     <p className="text-white/40 text-[9px] md:text-[11px] font-black uppercase tracking-widest italic">Get your personalized evolution plan</p>
-                  </div>
-                  <div className="relative z-10 px-8 md:px-12 py-4 md:py-5 w-full sm:w-auto text-center bg-[#ccff00] text-black rounded-2xl md:rounded-2xl text-[11px] font-black uppercase tracking-[0.5em] italic group-hover:shadow-lg group-hover:shadow-[#ccff00]/30 transition-all">
-                     Start Session
-                  </div>
-                  
-                  <div className="absolute bottom-4 right-4 md:bottom-4 md:right-8 opacity-10 group-hover:opacity-60 transition-opacity hidden md:block">
-                     <ChevronRight className="w-6 h-6 md:w-8 md:h-8 text-[#ccff00]" />
-                  </div>
-               </Link>
-            </motion.div>
+          <motion.div variants={FADE_UP_ANIMATION_VARIANTS}>
+            <Link
+              href="/connect"
+              className="group flex flex-col md:flex-row md:items-center justify-between gap-6 p-7 md:p-8 rounded-2xl border border-line bg-card hover:border-bronze/30 transition-colors duration-300"
+            >
+              <div>
+                <p className="font-mono text-sm uppercase tracking-[0.1em] text-bronze mb-3">Next step</p>
+                <h3 className="font-display text-2xl md:text-3xl text-ink tracking-[-0.01em]">Take this to your agent</h3>
+                <p className="text-ink-soft text-sm mt-2 max-w-md">Turn this reading into a routine with ChatGPT, Claude, DeepSeek or your own agent.</p>
+              </div>
+              <div className="inline-flex items-center gap-3 font-mono text-sm uppercase tracking-[0.06em] text-ink self-start md:self-auto">
+                <span>Open Connect</span>
+                <span className="w-10 h-10 rounded-full border border-line flex items-center justify-center group-hover:bg-forest group-hover:text-ink transition-all duration-300">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </Link>
+          </motion.div>
         </div>
       </div>
     </motion.div>

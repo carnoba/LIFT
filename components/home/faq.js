@@ -6,54 +6,56 @@ import { Plus, Minus } from "lucide-react";
 
 const faqs = [
   {
-    q: "How does the L1FT Aesthetic Coach analyze my photo?",
-    a: "Our AI analyzes your unique bone structure and facial harmony using deep-vision landmarks. Instead of cold scores, it identifies your key strengths and growth areas to project your peak aesthetic potential.",
+    q: "What runs on my device?",
+    a: "Facial landmark detection and all geometry - symmetry, facial thirds, posture angles - run in your browser with MediaPipe. The image is never sent to L1FT for analysis.",
   },
   {
-    q: "Is my biometric data safe?",
-    a: "Absolutely. Your photos are processed securely for aesthetic analysis and are only stored if you're signed in to track your 28-day evolution. You have full control to delete all data at any time.",
+    q: "Are my photos uploaded?",
+    a: "Not for analysis. If you choose to save a scan, it is stored in your own account (Firebase) or in this browser. You can delete any saved scan from the Gallery at any time.",
   },
   {
-    q: "What is the Daily Quest system?",
-    a: "Based on your specific feature definition, we generate a 4-week evolution plan. Each day has a 'Quest' designed to sharpen your aesthetics through personalized habits, exercises, and skincare.",
+    q: "Do I need an account?",
+    a: "No. Guests can scan, save locally, and use routines and challenges immediately. Signing in only adds sync across devices and an account-backed Gallery.",
   },
   {
-    q: "Do I need to sign in to see my vision?",
-    a: "Yes, signing in with Google allows the AI to track your progress over time in the Evolution Gallery and unlock the full 28-day Quest roadmap.",
+    q: "Is L1FT free?",
+    a: "Yes. L1FT is open source and free to use - no tiers, no Pro badges, no checkout. You can read and extend the code on GitHub.",
+  },
+  {
+    q: "Which AI agents can I connect?",
+    a: "Any agent that accepts text or JSON: ChatGPT, Claude, DeepSeek, OpenCode, Cursor, or your own tooling via the personal /api/context endpoint. Bring your own key if you want the agent to run inside L1FT.",
+  },
+  {
+    q: "What happens to my API key?",
+    a: "If you save a BYOK key, it stays in this browser's localStorage and is never sent to L1FT. Remove it any time from the Connect page.",
+  },
+  {
+    q: "Can I share routines?",
+    a: "Yes. Export a routine set as JSON or copy a share link, and import someone else's routine in one click from the Routines page.",
   },
 ];
 
 function FAQItem({ q, a, index }) {
   const [open, setOpen] = useState(false);
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ delay: index * 0.1 }}
-      className="border-b border-slate-100 last:border-0"
+      transition={{ delay: index * 0.06 }}
+      className="border-b border-line last:border-0"
     >
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex justify-between items-center text-left py-5 group"
+        aria-expanded={open}
+        className="w-full flex justify-between items-start text-left py-5 gap-6 group"
       >
-        <span className="font-semibold text-slate-700 text-sm pr-4 group-hover:text-indigo-600 transition-colors">
+        <span className="text-ink/90 text-base md:text-lg leading-snug group-hover:text-ink transition-colors">
           {q}
         </span>
-        <div
-          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-all ${
-            open
-              ? "bg-indigo-50 text-indigo-500 rotate-0"
-              : "bg-slate-50 text-slate-400 rotate-0"
-          }`}
-        >
-          {open ? (
-            <Minus className="w-3.5 h-3.5" />
-          ) : (
-            <Plus className="w-3.5 h-3.5" />
-          )}
-        </div>
+        <span className="mt-0.5 w-7 h-7 rounded-full border border-line flex items-center justify-center shrink-0 text-ink-soft group-hover:border-line-strong group-hover:text-ink transition-colors">
+          {open ? <Minus className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+        </span>
       </button>
       <AnimatePresence>
         {open && (
@@ -61,12 +63,10 @@ function FAQItem({ q, a, index }) {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
-            <p className="pb-5 text-slate-500 text-sm leading-relaxed pr-12">
-              {a}
-            </p>
+            <p className="pb-6 text-ink-soft text-base leading-relaxed pr-10 max-w-3xl">{a}</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -76,18 +76,19 @@ function FAQItem({ q, a, index }) {
 
 export default function FAQ() {
   return (
-    <div className="mt-24 w-full max-w-2xl px-6 mx-auto">
-      <div className="text-center mb-10">
-        <span className="text-xs font-semibold text-indigo-400 uppercase tracking-wider">
-          FAQ
+    <div className="mt-28 md:mt-36 w-full max-w-3xl px-2 mx-auto">
+      <div className="flex items-end justify-between gap-6 mb-10 border-b border-line pb-6">
+        <div>
+          <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-3">FAQ</p>
+          <h2 className="font-display text-3xl md:text-4xl text-ink tracking-[-0.02em]">Common questions</h2>
+        </div>
+        <span className="hidden md:block font-mono text-sm uppercase tracking-[0.06em] text-ink-soft tabular">
+          {String(faqs.length).padStart(2, "0")}
         </span>
-        <h2 className="font-display text-3xl md:text-4xl text-slate-900 mt-2">
-          Common Questions
-        </h2>
       </div>
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 md:p-8">
+      <div>
         {faqs.map((f, i) => (
-          <FAQItem key={i} index={i} {...f} />
+          <FAQItem key={f.q} index={i} {...f} />
         ))}
       </div>
     </div>

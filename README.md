@@ -1,56 +1,57 @@
-# L1FT Remastered 🚀
+# L1FT Remastered
 
-**L1FT Remastered** is a cutting-edge web application designed to analyze facial aesthetics using advanced AI and computer vision. Built with Next.js, Firebase, and MediaPipe, it provides detailed, God-tier feedback on facial symmetry, jawline sharpness, skin quality, and overall facial ratios. 
+**L1FT** is an open-source, privacy-first facial and posture geometry analysis tool. MediaPipe landmarks are computed locally in your browser, then exported as clean JSON or markdown to the AI agent you already use - ChatGPT, Claude, DeepSeek, OpenCode, Cursor or your own tooling.
 
-## ✨ Features
+No subscriptions. No paywalls. No built-in chatbot.
 
-- **Local AI Processing**: Utilizes Google's `@mediapipe/tasks-vision` for completely local, in-browser facial landmark detection. Images are processed securely on the client's machine.
-- **Biometric Analysis**: Detailed scoring system across four key metrics:
-  - Jawline Definition
-  - Eye Symmetry
-  - Facial Proportions (Width vs Height)
-  - Skin Quality Estimate
-- **Aesthetic Tiers**: Categorizes users into tiers (e.g., God Tier, Model Tier, Normie) based on comprehensive biometric data.
-- **Actionable 30-Day Plan**: Generates custom, week-by-week improvement protocols (Mewing, hydration, sleeping habits) tailored to your specific facial structure.
-- **Secure Authentication**: Integrated with Firebase Authentication (Google & Email/Password).
-- **Scan History Gallery**: Saves past scans either locally via `localStorage` (for guests) or securely in Firestore (for authenticated users) so you can track your aesthetic evolution.
+## Features
 
-## 🛠️ Technology Stack
+- **On-device analysis**: Google `@mediapipe/tasks-vision` runs in the browser. Images are not sent to L1FT for processing.
+- **Measured geometry**: symmetry, facial thirds, proportions, jawline, eye spacing and posture angles.
+- **Agent Connect**: one-click deep links, copyable context markdown, optional BYOK keys stored only in `localStorage`, and a personal `/api/context` JSON endpoint for coding agents.
+- **Routines**: build multi-day routines (tasks, focus, duration), check in daily, export/import as JSON and share via link.
+- **Community Challenges**: practical sprints such as posture alignment, nasal breathing and desk ergonomics - progress and streaks, no XP.
+- **Gallery**: saved scans in your own Firebase account or in this browser, with filters and deletion.
+- **Optional accounts**: Firebase Authentication (Google and Email/Password). Guests can use every feature locally.
 
-- **Frontend Framework**: [Next.js 15](https://nextjs.org/) (App Directory)
-- **UI Library**: [React 19](https://react.dev/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/) & [Framer Motion](https://www.framer.com/motion/)
-- **AI / Computer Vision**: [@mediapipe/tasks-vision](https://developers.google.com/mediapipe)
-- **Database & Auth**: [Firebase](https://firebase.google.com/) (Firestore & Authentication)
-- **State Management**: [Zustand](https://github.com/pmndrs/zustand)
+## Routes
 
-## 🔒 Security & Privacy
+| Route | Purpose |
+|---|---|
+| `/` | Product overview, interactive analysis previews, privacy and FAQ |
+| `/routines` | My Routines and Community Challenges (`/habits`, `/challenges` redirect here) |
+| `/connect` | Agent Connect, BYOK and context endpoint (`/coach` redirects here) |
+| `/api/analyze` | Optional AI enrichment for a scan |
+| `/api/context` | Stateless personal JSON context for agents (GET/POST) |
 
-Privacy is a core component of L1FT Remastered:
-- **No API Data Leaks**: Facial analysis happens 100% locally in your browser using WASM models. Your raw face data is never sent to a remote API for processing.
-- **Environment Variables**: All Firebase configuration keys are securely loaded via `.env.local` variables.
+## Technology Stack
 
-## 🚀 Getting Started
+- **Framework**: Next.js 15 (App Router)
+- **UI**: React 19, Tailwind CSS, Framer Motion, Lucide
+- **Vision**: `@mediapipe/tasks-vision`
+- **Auth & data**: Firebase (Firestore & Authentication)
+- **State**: Zustand
+- **Charts**: Recharts
 
-### Prerequisites
+## Privacy
 
-Ensure you have Node.js installed. We recommend using npm to manage dependencies.
+- Landmark detection and geometry run locally with WASM models.
+- API keys saved through BYOK never leave `localStorage` and are never sent to L1FT.
+- `/api/context` is stateless: it encodes/decodes context in the request and stores nothing.
+- Saved scans live in your own Firebase account (signed in) or `localStorage` (guest), and can be deleted from the Gallery.
+- Firebase configuration is loaded from `.env.local`, which is git-ignored.
 
-### Installation
+## Getting Started
 
-1. **Clone the repository:**
+1. **Clone and install**
    ```bash
-   git clone https://github.com/your-username/l1ft-remastered.git
-   cd l1ft-remastered
-   ```
-
-2. **Install dependencies:**
-   ```bash
+   git clone https://github.com/carnoba/L1FT-Rmastered.git
+   cd L1FT-Rmastered
    npm install
    ```
 
-3. **Environment Setup:**
-   Create a `.env.local` file in the root directory and add your Firebase configurations:
+2. **Environment**
+   Create `.env.local` with your Firebase configuration (and optionally `GEMINI_API_KEY` for AI enrichment):
    ```env
    NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
@@ -59,25 +60,27 @@ Ensure you have Node.js installed. We recommend using npm to manage dependencies
    NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
    NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
    NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
+   GEMINI_API_KEY=optional
    ```
+   Never commit `.env.local` or real keys.
 
-4. **Run the development server:**
+3. **Run**
    ```bash
    npm run dev
    ```
-   Open [http://localhost:3000](http://localhost:3000) with your browser to see the application in action.
+   Open [http://localhost:3000](http://localhost:3000).
 
-## 📜 Scripts
+## Scripts
 
-- `npm run dev`: Starts the Next.js development server.
-- `npm run build`: Builds the app for production.
-- `npm run start`: Starts the production server.
-- `npm run lint`: Runs ESLint for code formatting/errors.
+- `npm run dev` - development server
+- `npm run build` - production build
+- `npm run start` - production server
+- `npm run lint` - ESLint
 
-## 🎨 Design Philosophy
+## Design
 
-L1FT Remastered uses a sleek, modern UI with "glassmorphism" effects, smooth particle animations, and a responsive layout designed to create a premium, alpha-tier experience. 
+Warm Architectural Daylight: `#F6F4EF` canvas, white cards, `#141413` ink, hairline `#D8D2C7` borders, forest `#1B3B2B` and bronze `#8C5A2B` accents. Editorial serif display, DM Sans body, DM Mono for metrics.
 
----
-*Elevate your aesthetic evolution with L1FT.*
-"# l1ft-real-" 
+## License
+
+Open source. See the repository for license details.

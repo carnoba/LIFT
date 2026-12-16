@@ -2,23 +2,19 @@
 
 export default function Background() {
   return (
-    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-      {/* Base gradient */}
-      <div className="absolute inset-0 bg-gradient-to-br from-slate-50 via-indigo-50/30 to-violet-50/20" />
-
-      {/* Subtle dot grid */}
+    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-canvas">
+      {/* Warm daylight wash */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_50%_at_50%_-10%,rgba(140,90,43,0.07),transparent_70%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_40%_at_85%_100%,rgba(27,59,43,0.05),transparent_70%)]" />
+      {/* Architectural hairline grid */}
       <div
-        className="absolute inset-0 opacity-[0.04]"
+        className="absolute inset-0 opacity-[0.5]"
         style={{
-          backgroundImage: `radial-gradient(circle, #6366f1 0.5px, transparent 0.5px)`,
-          backgroundSize: "24px 24px",
+          backgroundImage:
+            "linear-gradient(to right, rgba(20,20,19,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(20,20,19,0.05) 1px, transparent 1px)",
+          backgroundSize: "160px 160px",
         }}
       />
-
-      {/* Floating blobs */}
-      <div className="blob absolute top-[-15%] right-[-10%] w-[500px] h-[500px] bg-indigo-100/40 rounded-full blur-[100px]" />
-      <div className="blob-delay absolute bottom-[-15%] left-[-10%] w-[400px] h-[400px] bg-violet-100/30 rounded-full blur-[100px]" />
-      <div className="blob absolute top-[40%] left-[50%] w-[300px] h-[300px] bg-sky-100/20 rounded-full blur-[80px]" />
     </div>
   );
 }

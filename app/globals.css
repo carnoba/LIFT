@@ -4,71 +4,62 @@
 
 @layer base {
   :root {
-    --color-primary: #0a0a0a;
-    --color-accent: #6366f1;
-    --color-accent-light: #818cf8;
-    --color-accent-glow: #a5b4fc;
-    --color-surface: #f8fafc;
-    --color-surface-alt: #f1f5f9;
-    --color-border: #e2e8f0;
+    --canvas: #F6F4EF;
+    --card: #FFFFFF;
+    --ink: #141413;
+    --ink-soft: #47443E;
+    --line: #D8D2C7;
+    --line-strong: #C0B8A9;
+    --forest: #1B3B2B;
+    --bronze: #8C5A2B;
   }
 
   * {
-    @apply border-border;
+    border-color: var(--line);
   }
-  
+
+  html {
+    background: var(--canvas);
+  }
+
   body {
-    @apply bg-surface text-slate-800 font-default;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "DM Sans", system-ui, sans-serif;
     overflow-x: hidden;
-    /* iOS Safe Areas */
     padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgba(140, 90, 43, 0.18);
+    color: #141413;
   }
 }
 
-/* ── Animated Intro Overlay ── */
+/* Intro overlay */
 @keyframes introSlideUp {
   0% { transform: translateY(0); opacity: 1; }
-  80% { opacity: 1; }
+  85% { opacity: 1; }
   100% { transform: translateY(-100%); opacity: 0; }
 }
-
-@keyframes introLogoScale {
-  0% { transform: scale(0.5); opacity: 0; }
-  50% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
+@keyframes introReveal {
+  0% { transform: translateY(18px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
 }
-
-@keyframes introPulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
 .intro-overlay {
-  animation: introSlideUp 0.8s cubic-bezier(0.76, 0, 0.24, 1) 2.2s forwards;
+  animation: introSlideUp 0.9s cubic-bezier(0.76, 0, 0.24, 1) 2.2s forwards;
 }
+.intro-logo { animation: introReveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+.intro-text { animation: introReveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both; }
+.intro-dots span { animation: introReveal 0.6s ease-out both; }
+.intro-dots span:nth-child(2) { animation-delay: 0.15s; }
+.intro-dots span:nth-child(3) { animation-delay: 0.3s; }
 
-.intro-logo {
-  animation: introLogoScale 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both;
-}
-
-.intro-text {
-  animation: introLogoScale 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.8s both;
-}
-
-.intro-dots span {
-  animation: introPulse 0.6s ease-in-out infinite alternate;
-}
-.intro-dots span:nth-child(2) { animation-delay: 0.2s; }
-.intro-dots span:nth-child(3) { animation-delay: 0.4s; }
-
-/* ── Scan Animation ── */
-.scan-animation {
-  @apply animate-scan;
-}
-
-/* ── Particle Canvas ── */
+/* Particle canvas */
 #particle-canvas {
   position: fixed;
   inset: 0;
@@ -78,33 +69,22 @@
   z-index: 1;
 }
 
-/* ── Smooth Scrollbar ── */
-::-webkit-scrollbar { width: 6px; }
+/* Scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
-::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+::-webkit-scrollbar-thumb { background: #C9C2B5; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #B3AB9C; }
 
-/* ── Cards & Surfaces ── */
 @layer components {
-  .card-glass {
-    @apply bg-white/80 backdrop-blur-xl border border-white/60 rounded-3xl shadow-[0_8px_32px_rgba(0,0,0,0.04)] relative overflow-hidden;
+  .panel {
+    @apply bg-card border border-line rounded-2xl;
   }
-
-  .glow-accent {
-    box-shadow: 0 0 40px rgba(99, 102, 241, 0.12), 0 0 80px rgba(99, 102, 241, 0.06);
+  .label-mono {
+    @apply font-mono text-sm uppercase tracking-[0.08em] text-ink-soft;
   }
-}
-
-.blob {
-  @apply animate-blob;
-}
-
-.blob-delay {
-  @apply animate-blob-reverse;
 }
 
 @layer utilities {
-  .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .tabular { font-variant-numeric: tabular-nums; }
 }

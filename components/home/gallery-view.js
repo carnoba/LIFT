@@ -2,142 +2,125 @@
 
 import { motion } from "framer-motion";
 import { STAGGER_CHILDREN_VARIANTS, FADE_UP_ANIMATION_VARIANTS } from "@/lib/constants";
-import { ChevronLeft, Calendar, Info, Trash2, Award, Zap, Trophy, Lock } from "lucide-react";
-import { useState, useEffect } from "react";
-import { collection, onSnapshot, query } from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import { useSessionStore } from "@/lib/store";
-import { BADGE_LEVELS } from "@/lib/gamification-logic";
+import { ChevronLeft, Calendar, Trash2, ArrowUpRight } from "lucide-react";
+import { useState } from "react";
+
+const archetypeOf = (scan) => scan.analysis?.aesthetic_profile?.archetype || scan.analysis?.aesthetic_match || "Scan";
 
 export default function GalleryView({ scans, onBack, onSelectScan, onDeleteScan }) {
-  const { user } = useSessionStore();
-    // Achievements have been removed from the gallery view
-
-
-
-
-  if (!scans || scans.length === 0) {
-    return (
-      <div className="w-full max-w-6xl mx-auto py-12 px-6">
-        <div className="flex items-center justify-between mb-12">
-          <div>
-            <h1 className="text-4xl font-display text-slate-900 tracking-tight">Evolution Gallery</h1>
-          </div>
-          <button onClick={onBack} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-600">
-            <ChevronLeft className="w-4 h-4" /> Back Guide
-          </button>
-        </div>
-        
-
-        <motion.div
-          initial="hidden" animate="show" variants={STAGGER_CHILDREN_VARIANTS}
-          className="flex flex-col items-center justify-center min-h-[30vh] text-center"
-        >
-          <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mb-6">
-            <Calendar className="w-10 h-10 text-slate-200" />
-          </div>
-          <h2 className="text-2xl font-display text-slate-800">No Scans Found</h2>
-          <p className="text-slate-500 mt-2 max-w-sm">Start your first scan to track your glow-up progress.</p>
-        </motion.div>
-      </div>
-    );
-  }
+  const [filter, setFilter] = useState("All");
+  const archetypes = [...new Set((scans || []).map(archetypeOf))];
+  const shown = filter === "All" ? scans : (scans || []).filter((s) => archetypeOf(s) === filter);
+  const fmtDate = (ts) => {
+    const d = ts?.toDate ? ts.toDate() : new Date(ts);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  };
+  const scoreFor = (scan) => {
+    const a = scan.analysis || {};
+    if (typeof a.overall_score === "number") return a.overall_score.toFixed(1);
+    const vals = [a.jawline?.score, a.symmetry?.score, a.eyes?.score, a.skin?.score].filter((v) => typeof v === "number");
+    return vals.length ? (vals.reduce((x, y) => x + y, 0) / vals.length).toFixed(1) : "-";
+  };
 
   return (
     <motion.div
       initial="hidden"
       animate="show"
       variants={STAGGER_CHILDREN_VARIANTS}
-      className="w-full max-w-6xl mx-auto py-12 px-6"
+      className="w-full max-w-6xl mx-auto py-10 px-2 md:px-6"
     >
-      <div className="flex items-center justify-between mb-12">
+      <div className="flex items-end justify-between gap-6 mb-12 border-b border-line pb-6">
         <div>
-          <h1 className="text-4xl font-display text-slate-900 tracking-tight">Evolution Gallery</h1>
-          <p className="text-slate-500 mt-2 font-medium">Track your progress and stay consistent with your routine.</p>
+          <p className="font-mono text-sm uppercase tracking-[0.1em] text-bronze mb-3">Record</p>
+          <h1 className="text-4xl md:text-5xl font-display text-ink tracking-[-0.02em]">Gallery</h1>
+          <p className="text-ink-soft mt-3 text-sm">Your scans, in order.</p>
         </div>
         <button
           onClick={onBack}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-all shadow-sm"
+          className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-line text-ink-soft font-mono text-sm uppercase tracking-[0.18em] hover:text-ink hover:border-line-strong transition-colors"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-3.5 h-3.5" />
           Back
         </button>
       </div>
 
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {scans.map((scan, index) => (
-          <motion.div
-            key={scan.id || index}
-            variants={FADE_UP_ANIMATION_VARIANTS}
-            className="group relative bg-white rounded-[32px] overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
-          >
-            {/* Image Container */}
-            <div className="aspect-square overflow-hidden relative">
-              <img
-                src={scan.image}
-                alt="Scan thumbnail"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-6">
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => onSelectScan(scan)}
-                    className="flex-1 py-3 bg-white text-black font-bold rounded-xl text-xs uppercase tracking-widest hover:bg-indigo-500 hover:text-white transition-colors"
-                  >
-                    View Details
-                  </button>
-                  <button
-                     onClick={(e) => {
-                       e.stopPropagation();
-                       onDeleteScan(scan);
-                     }}
-                     className="w-12 h-12 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center text-white hover:bg-red-500 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+      {!scans || scans.length === 0 ? (
+        <motion.div variants={FADE_UP_ANIMATION_VARIANTS} className="flex flex-col items-start justify-center min-h-[35vh] border border-line rounded-2xl p-10 bg-canvas">
+          <Calendar className="w-6 h-6 text-bronze/70 mb-6" />
+          <h2 className="text-2xl font-display text-ink">No scans yet</h2>
+          <p className="text-ink-soft mt-2 text-sm max-w-sm leading-relaxed">Your first analysis will appear here, with its score and date.</p>
+        </motion.div>
+      ) : (
+        <>
+          {archetypes.length > 1 && (
+            <div className="flex flex-wrap gap-2 mb-6">
+              {["All", ...archetypes].map((a) => (
+                <button
+                  key={a}
+                  onClick={() => setFilter(a)}
+                  className={`px-4 py-2 rounded-full font-mono text-sm uppercase tracking-[0.06em] border transition-colors ${
+                    filter === a
+                      ? "bg-forest text-white border-forest"
+                      : "bg-card text-ink-soft border-line hover:border-line-strong hover:text-ink"
+                  }`}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {shown.map((scan, index) => (
+            <motion.div
+              key={scan.id || index}
+              variants={FADE_UP_ANIMATION_VARIANTS}
+              className="group relative bg-card rounded-2xl overflow-hidden border border-line hover:border-line-strong transition-colors duration-300"
+            >
+              <div className="aspect-[4/5] overflow-hidden relative bg-canvas">
+                <img
+                  src={scan.image}
+                  alt="Scan"
+                  className="w-full h-full object-cover opacity-85 group-hover:opacity-100 group-hover:scale-[1.02] transition-all duration-700"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                <div className="absolute top-4 left-4 font-mono text-sm uppercase tracking-[0.18em] text-ink/80 tabular">
+                  {fmtDate(scan.timestamp)}
+                </div>
+                <div className="absolute top-4 right-4 font-mono text-sm text-bronze tabular">
+                  {scoreFor(scan)}
+                </div>
+                <div className="absolute bottom-0 inset-x-0 p-5 flex items-end justify-between gap-4">
+                  <div>
+                    <p className="font-display text-xl text-ink tracking-[-0.01em]">
+                      {scan.analysis?.aesthetic_profile?.archetype || scan.analysis?.aesthetic_match || "Scan"}
+                    </p>
+                    <p className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft mt-2">
+                      {scan.analysis?.overall_aura || "Profile recorded"}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => onSelectScan(scan)}
+                      className="w-10 h-10 rounded-full border border-white/40 bg-black/40 backdrop-blur-sm flex items-center justify-center text-white hover:bg-forest hover:border-forest transition-colors"
+                      aria-label="Open scan"
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onDeleteScan(scan); }}
+                      className="w-10 h-10 rounded-full border border-white/30 bg-black/30 backdrop-blur-sm flex items-center justify-center text-white/85 hover:text-white hover:border-white/60 transition-colors"
+                      aria-label="Delete scan"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
-              
-              {/* Date Badge */}
-              <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/20 shadow-sm">
-                <span className="text-[10px] font-bold text-slate-900 flex items-center gap-1.5">
-                  <Calendar className="w-3 h-3 text-indigo-500" />
-                  {scan.timestamp?.toDate ? scan.timestamp.toDate().toLocaleDateString() : new Date(scan.timestamp).toLocaleDateString()}
-                </span>
-              </div>
-
-              {/* Score Overlay */}
-              <div className="absolute top-4 right-4 w-12 h-12 bg-[#ccff00] rounded-full flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
-                <span className="text-black font-display font-black text-sm">
-                  {(() => {
-                    const ana = scan.analysis || {};
-                    const j = ana.jawline?.score || 7.0;
-                    const s = ana.symmetry?.score || 7.0;
-                    const e = ana.eyes?.score || 7.0;
-                    const sk = ana.skin?.score || 7.0;
-                    return Math.round(((j + s + e + sk) / 4) * 10) / 10;
-                  })()}
-                </span>
-              </div>
-            </div>
-
-            {/* Content info */}
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-display text-lg text-slate-900">{scan.analysis?.aesthetic_match || "Unknown Scan"}</h3>
-                <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider bg-indigo-50 px-2 py-1 rounded-md">
-                   {scan.analysis?.overall_aura || "Analyzing"}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 line-clamp-1 flex items-center gap-1.5">
-                <Info className="w-3 h-3 text-slate-300" />
-                {scan.analysis?.top_hacks?.[0] || "No insights yet."}
-              </p>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+            </motion.div>
+          ))}
+          </div>
+        </>
+      )}
     </motion.div>
   );
 }
