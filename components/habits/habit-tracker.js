@@ -32,13 +32,15 @@ import {
  Calendar,
  X as CloseIcon,
  Trash2,
- ChevronLeft as ChevLeft
+ ChevronLeft as ChevLeft,
+ Users
 } from "lucide-react";
 import Link from "next/link";
 import TaskTimer from "@/components/routines/task-timer";
 import { readToken } from "@/lib/permissions";
 import { syncNow } from "@/lib/sync-client";
 import { buildUserContext } from "@/lib/user-context";
+import { publishChallenge } from "@/lib/community-challenges";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 
 // ===== LIVE TIMER =====
@@ -212,6 +214,7 @@ export default function HabitTracker({ focusRoutine = "" }) {
  const [expandedHabit, setExpandedHabit] = useState(null);
  const [calendarMonth, setCalendarMonth] = useState(new Date());
  const [deleteModal, setDeleteModal] = useState(null);
+ const [publishMsgs, setPublishMsgs] = useState({});
 
  // ===== REALTIME FIREBASE SYNC =====
  useEffect(() => {
@@ -457,6 +460,24 @@ export default function HabitTracker({ focusRoutine = "" }) {
  persistGuestHabits(next);
  };
 
+ const handlePublish = async (habit) => {
+ const res = await publishChallenge({
+ title: habit.habitName,
+ focus: habit.focus || "Structure",
+ days: habit.duration || 7,
+ tasks: habit.tasks || [],
+ summary: `Shared routine ? ${(habit.tasks || []).length} tasks`,
+ publishedBy: user?.uid || "guest",
+ source: "user",
+ });
+ setPublishMsgs((prev) => ({
+ ...prev,
+ [habit.id]: res.cloud
+ ? "Published to Community Challenges."
+ : "Saved to your local community feed. Sign in to publish publicly.",
+ }));
+ };
+
  const handleMonthChange = (dir) => {
  setCalendarMonth(prev => {
  const n = new Date(prev);
@@ -659,6 +680,17 @@ export default function HabitTracker({ focusRoutine = "" }) {
  {(habit.completions || []).includes(todayKey()) ? "Today done - undo" : "Mark today done"}
  </button>
  </div>
+
+ {/* Publish to community */}
+ <button
+ onClick={() => handlePublish(habit)}
+ className="mt-6 w-full py-4 bg-forest text-white rounded-xl font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+ >
+ <Users className="w-4 h-4" /> Publish to Community
+ </button>
+ {publishMsgs[habit.id] && (
+ <p className="text-sm text-ink-soft mt-2 leading-relaxed">{publishMsgs[habit.id]}</p>
+ )}
 
  {/* Relapse Button */}
  <button 
