@@ -1,4 +1,7 @@
 import "./globals.css";
+import Navbar from "@/components/navbar";
+import AuthModal from "@/components/auth-modal";
+import SettingsModal from "@/components/settings-modal";
 
 export const metadata = {
   title: "L1FT — Open-source facial and posture analysis",
@@ -17,7 +20,10 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body className="bg-canvas text-ink antialiased font-sans">
+        <Navbar />
         {children}
+        <AuthModal />
+        <SettingsModal />
       </body>
     </html>
   );

@@ -35,6 +35,9 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import TaskTimer from "@/components/routines/task-timer";
+import { readToken } from "@/lib/permissions";
+import { syncNow } from "@/lib/sync-client";
+import { buildUserContext } from "@/lib/user-context";
 import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 
 // ===== LIVE TIMER =====
@@ -244,6 +247,14 @@ export default function HabitTracker() {
  setHabits(stored.map(decorateHabit));
  setLoading(false);
  }, [user]);
+
+ // Push the current routine slices to any connected AI agent.
+ useEffect(() => {
+ const token = readToken();
+ if (!token || habits.length === 0) return;
+ const ctx = buildUserContext([], habits);
+ syncNow(token, { routines: ctx.routines });
+ }, [habits]);
 
  const decorateHabit = (h) => ({
  ...h,

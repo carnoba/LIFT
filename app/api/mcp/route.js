@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
+import { syncStore, revokedTokens } from "@/lib/server-sync";
 
-// shortcut: revocation is in-memory, per server instance. Upgrade to a shared
-// store (Redis/Firestore admin) when deploying multi-instance.
-const revoked = new Set();
-const sessions = new Map();
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -76,15 +73,20 @@ function authPayload(request) {
   const token = header.replace(/^Bearer\s+/i, "").trim() || new URL(request.url).searchParams.get("token");
   const payload = decodeToken(token);
   if (!payload) return { token, payload: null, revoked: false };
-  return { token, payload, revoked: revoked.has(payload.n) };
+  return { token, payload, revoked: revokedTokens().has(payload.n) };
 }
 
-function sessionOf(payload) {
-  const key = payload.n;
-  if (!sessions.has(key)) {
-    sessions.set(key, { routines: payload.c?.routines?.list || [], logs: [] });
+function liveOf(payload) {
+  const store = syncStore();
+  if (!store.has(payload.n)) {
+    store.set(payload.n, {
+      context: { ...(payload.c || {}) },
+      permissions: { ...(payload.p || {}) },
+      updatedAt: Date.now(),
+    });
   }
-  return sessions.get(key);
+  const entry = store.get(payload.n);
+  return { perms: entry.permissions || payload.p || {}, ctx: entry.context || {}, entry };
 }
 
 export function OPTIONS() {
@@ -101,8 +103,8 @@ export async function GET(request) {
 export async function DELETE(request) {
   const { payload } = authPayload(request);
   if (!payload) return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
-  revoked.add(payload.n);
-  sessions.delete(payload.n);
+  revokedTokens().add(payload.n);
+  syncStore().delete(payload.n);
   return new NextResponse(null, { status: 204, headers: CORS });
 }
 
@@ -142,8 +144,7 @@ export async function POST(request) {
   if (method === "tools/call") {
     const name = params?.name;
     const args = params?.arguments || {};
-    const p = payload.p || {};
-    const c = payload.c || {};
+    const { perms: p, ctx: c, entry } = liveOf(payload);
     const denied = (msg) => json(id, { ...toolResult(msg, true) });
 
     if (name === "get_latest_scan") {
@@ -157,18 +158,21 @@ export async function POST(request) {
     }
     if (name === "get_routines") {
       if (!p.routines) return denied("Permission denied: enable routines in L1FT Connect.");
-      return json(id, toolResult(sessionOf(payload).routines));
+      return json(id, toolResult({
+        routines: c.routines || [],
+        timerLogs: c.routineLogs || [],
+        updatedAt: new Date(entry.updatedAt || Date.now()).toISOString(),
+      }));
     }
     if (name === "log_routine_progress") {
       if (!p.routines) return denied("Permission denied: enable routines in L1FT Connect.");
-      const session = sessionOf(payload);
-      const entry = { routine: args.routine, minutes: args.minutes ?? null, note: args.note ?? "", at: new Date().toISOString() };
-      session.logs.push(entry);
-      return json(id, toolResult({ logged: entry, sessionLogs: session.logs.length }));
+      const log = { routine: args.routine, minutes: args.minutes ?? null, note: args.note ?? "", at: new Date().toISOString() };
+      entry.context.routineLogs = [...(entry.context.routineLogs || []), log];
+      entry.updatedAt = Date.now();
+      return json(id, toolResult({ logged: log, sessionLogs: entry.context.routineLogs.length }));
     }
     if (name === "create_routine") {
       if (!p.routines) return denied("Permission denied: enable routines in L1FT Connect.");
-      const session = sessionOf(payload);
       const routine = {
         name: args.name,
         focus: args.focus || "Structure",
@@ -177,8 +181,9 @@ export async function POST(request) {
         createdBy: "agent",
         at: new Date().toISOString(),
       };
-      session.routines.push(routine);
-      return json(id, toolResult({ created: routine, note: "Session-only. Apply it in L1FT to persist." }));
+      entry.context.routines = [...(entry.context.routines || []), routine];
+      entry.updatedAt = Date.now();
+      return json(id, toolResult({ created: routine, note: "Synced to this MCP session. Apply it in L1FT to persist." }));
     }
     return rpcError(id, -32602, `Unknown tool: ${name}`);
   }
@@ -205,7 +210,7 @@ export async function POST(request) {
           role: "user",
           content: {
             type: "text",
-            text: `${ELITE_COACH_SKILL}\n\n## Your L1FT context\n\n\`\`\`json\n${JSON.stringify({ permissions: payload.p, context: payload.c }, null, 2)}\n\`\`\``,
+            text: `${ELITE_COACH_SKILL}\n\n## Your L1FT context\n\n\`\`\`json\n${JSON.stringify({ permissions: liveOf(payload).perms, context: liveOf(payload).ctx }, null, 2)}\n\`\`\``,
           },
         },
       ],
@@ -227,8 +232,9 @@ export async function POST(request) {
       return json(id, { contents: [{ uri, mimeType: "text/markdown", text: ELITE_COACH_SKILL }] });
     }
     if (uri === "l1ft://context") {
+      const live = liveOf(payload);
       return json(id, {
-        contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ permissions: payload.p, context: payload.c }, null, 2) }],
+        contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ permissions: live.perms, context: live.ctx, updatedAt: new Date(live.entry.updatedAt || Date.now()).toISOString() }, null, 2) }],
       });
     }
     return rpcError(id, -32602, `Unknown resource: ${uri}`);

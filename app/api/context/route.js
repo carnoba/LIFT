@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { decodeToken } from "@/lib/permissions";
+import { syncStore } from "@/lib/server-sync";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -42,11 +43,14 @@ export async function GET(request) {
     if (!payload) {
       return NextResponse.json({ error: "Invalid connection token." }, { status: 401, headers: CORS });
     }
+    const live = syncStore().get(payload.n);
     return NextResponse.json(
       {
-        ...payload.c,
-        permissions: payload.p,
+        ...(live?.context || payload.c),
+        permissions: live?.permissions || payload.p,
         skill: ELITE_COACH_SKILL,
+        live: !!live,
+        updatedAt: live?.updatedAt ? new Date(live.updatedAt).toISOString() : null,
         generatedAt: new Date().toISOString(),
       },
       { headers: CORS }

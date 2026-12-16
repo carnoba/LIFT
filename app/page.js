@@ -8,7 +8,6 @@ import { useSessionStore, useUIStore } from "@/lib/store";
 import { motion } from "framer-motion";
 import Link from "next/link";
 
-import Navbar from "@/components/navbar";
 import Background from "@/components/background";
 import ParticleCanvas from "@/components/particle-canvas";
 import IntroOverlay from "@/components/intro-overlay";
@@ -19,11 +18,27 @@ import UploadModal from "@/components/home/upload-modal";
 import ResultsView from "@/components/home/results-view";
 import GalleryView from "@/components/home/gallery-view";
 import FAQ from "@/components/home/faq";
-import AuthModal from "@/components/auth-modal";
-import SettingsModal from "@/components/settings-modal";
 import { readLocal, writeLocal } from "@/lib/local-store";
+import { readToken } from "@/lib/permissions";
+import { syncNow } from "@/lib/sync-client";
+import { buildUserContext } from "@/lib/user-context";
 
 const GITHUB = "https://github.com/carnoba/L1FT-Rmastered";
+
+const makeThumbnail = (dataUrl, max = 480, quality = 0.6) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 
 export default function Home() {
   const { setUser, setStatus } = useSessionStore();
@@ -32,6 +47,7 @@ export default function Home() {
   const [result, setResult] = useState(null);
   const [currentImage, setCurrentImage] = useState(null);
   const [error, setError] = useState(null);
+  const [saveNotice, setSaveNotice] = useState(null);
   const [introVisible, setIntroVisible] = useState(true);
   const [scans, setScans] = useState([]);
   const [authReady, setAuthReady] = useState(false);
@@ -95,11 +111,14 @@ export default function Home() {
   const handleDeleteScan = async (scan) => {
     try {
       if (scan.id && user) await deleteDoc(doc(db, "scans", scan.id));
-      setScans((prev) => {
-        const next = prev.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
-        if (!user) writeLocal("scans", next);
-        return next;
-      });
+      const next = scans.filter((s) => s.id !== scan.id && s.timestamp !== scan.timestamp);
+      setScans(next);
+      if (!user) writeLocal("scans", next);
+      const syncToken = readToken();
+      if (syncToken) {
+        const ctx = buildUserContext(next, readLocal("habits", []));
+        syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
+      }
     } catch (e) {
       console.error("Delete error:", e);
     }
@@ -121,24 +140,30 @@ export default function Home() {
     setCurrentImage(imageData);
     setResult(null);
     setError(null);
+    setSaveNotice(null);
     setAnalyzing(true);
     setGalleryOpen(false);
 
+    let rendered = false;
+
     try {
       const prepareImage = async (base64) =>
-        new Promise((resolve) => {
+        new Promise((resolve, reject) => {
           const img = new Image();
           img.onload = () => {
+            if (!img.width || !img.height) { reject(new Error("Image could not be decoded.")); return; }
             const MAX_DIM = 1280;
             const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
             const canvas = document.createElement("canvas");
             canvas.width = Math.max(1, Math.round(img.width * scale));
             canvas.height = Math.max(1, Math.round(img.height * scale));
+            if (!canvas.width || !canvas.height) { reject(new Error("Image could not be decoded.")); return; }
             const ctx = canvas.getContext("2d");
             ctx.imageSmoothingQuality = "high";
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             resolve(canvas.toDataURL("image/jpeg", 0.8));
           };
+          img.onerror = () => reject(new Error("Image could not be decoded."));
           img.src = base64;
         });
 
@@ -151,18 +176,24 @@ export default function Home() {
         img.onload = async () => {
           try { if ("decode" in img) await img.decode(); resolve(); } catch (e) { resolve(); }
         };
-        img.onerror = reject;
+        img.onerror = () => reject(new Error("Image could not be decoded."));
       });
 
       let activeHabit = null;
-      if (user) {
-        const hSnap = await getDocs(query(collection(db, `users/${user.uid}/habits`), where("status", "==", "Active")));
-        if (!hSnap.empty) activeHabit = hSnap.docs[0].data();
-      } else {
-        activeHabit = readLocal("habits", [])[0] || null;
+      try {
+        if (user) {
+          const hSnap = await getDocs(query(collection(db, `users/${user.uid}/habits`), where("status", "==", "Active")));
+          if (!hSnap.empty) activeHabit = hSnap.docs[0].data();
+        } else {
+          activeHabit = readLocal("habits", [])[0] || null;
+        }
+      } catch (habitErr) {
+        console.warn("Habit context skipped:", habitErr?.code || habitErr?.message);
       }
 
       const localAnalysis = await analyzeFaceLocally(img, activeHabit);
+      setResult(localAnalysis);
+      rendered = true;
 
       let analysis = localAnalysis;
       const controller = new AbortController();
@@ -178,7 +209,6 @@ export default function Home() {
           const aiData = await aiRes.json();
           const ai = aiData.analysis;
           if (ai) {
-            // Keep measured geometry; only enrich the narrative.
             analysis = {
               ...localAnalysis,
               coach_notes: ai.coach_notes || localAnalysis.coach_notes,
@@ -189,41 +219,58 @@ export default function Home() {
               },
               aiPowered: true,
             };
+            setResult(analysis);
           }
         }
       } catch (aiErr) {
-        // Silent: the local geometric engine is the source of truth.
         console.warn("AI enrichment unavailable:", aiErr?.name || aiErr?.message);
       } finally {
         clearTimeout(aiTimeout);
       }
 
-      setResult(analysis);
-
-      const timestamp = Date.now();
-      const newScan = { userId: user?.uid || "guest", image: compressedData, analysis, timestamp, _sortDate: timestamp };
-
-      if (user) {
-        const docRef = await addDoc(collection(db, "scans"), { ...newScan, timestamp: serverTimestamp() });
-        setScans((prev) => [{ ...newScan, id: docRef.id }, ...prev]);
-        const uref = doc(db, "users", user.uid);
-        const userSnap = await getDoc(uref);
-        if (userSnap.exists()) await updateDoc(uref, { totalScans: (userSnap.data()?.totalScans || 0) + 1 });
-      } else {
-        setScans((prev) => {
-          const next = [newScan, ...prev];
-          writeLocal("scans", next);
-          return next;
-        });
+      try {
+        const thumbData = await makeThumbnail(compressedData);
+        const timestamp = Date.now();
+        const newScan = { userId: user?.uid || "guest", image: thumbData, analysis, timestamp, _sortDate: timestamp };
+        let nextScans;
+        if (user) {
+          const docRef = await addDoc(collection(db, "scans"), { ...newScan, timestamp: serverTimestamp() });
+          const saved = { ...newScan, id: docRef.id };
+          nextScans = [saved, ...scans];
+          setScans(nextScans);
+          try {
+            const uref = doc(db, "users", user.uid);
+            const userSnap = await getDoc(uref);
+            if (userSnap.exists()) await updateDoc(uref, { totalScans: (userSnap.data()?.totalScans || 0) + 1 });
+          } catch (profileErr) {
+            console.warn("Profile count skipped:", profileErr?.code || profileErr?.message);
+          }
+        } else {
+          nextScans = [newScan, ...readLocal("scans", [])];
+          writeLocal("scans", nextScans);
+          setScans(nextScans);
+        }
+        const syncToken = readToken();
+        if (syncToken) {
+          const ctx = buildUserContext(nextScans, readLocal("habits", []));
+          syncNow(syncToken, { latestScan: ctx.latestScan, history: ctx.history });
+        }
+      } catch (saveErr) {
+        console.error("Scan save failed:", saveErr?.code || saveErr?.name, saveErr?.message);
+        setSaveNotice("Analysis is ready, but it could not be saved to the Gallery. You can still review the report below.");
       }
     } catch (e) {
-      if (e?.code === "NO_FACE") console.warn("No face detected in upload.");
-      else console.error("handleUpload error:", e);
-      setError(
-        e?.code === "NO_FACE" || /no face/i.test(e?.message || "")
-          ? "We couldn't find a face in that photo. Try a clear, front-facing shot with even lighting."
-          : "The analysis didn't finish. Please try again with another photo."
-      );
+      console.error("handleUpload failed:", e?.name, e?.code, e?.message);
+      if (!rendered) {
+        const msg = e?.code === "NO_FACE" || /no face/i.test(e?.message || "")
+          ? "No face detected in frame. Try a clear, front-facing photo with even lighting."
+          : /initialize|WASM|model/i.test(e?.message || "")
+            ? "Vision engine failed to initialize. Check your connection and try again."
+            : /decode|image/i.test(e?.message || "")
+              ? "Image could not be decoded. Try a JPEG, PNG or WEBP photo."
+              : "Analysis stopped unexpectedly. Please try again.";
+        setError(msg);
+      }
     } finally {
       setAnalyzing(false);
     }
@@ -234,7 +281,6 @@ export default function Home() {
       {introVisible && <IntroOverlay />}
       <Background />
       <ParticleCanvas />
-      <Navbar />
 
       <div className="pt-8 md:pt-10 pb-safe relative z-10 w-full flex flex-col items-center px-5 md:px-10 overflow-x-hidden">
         {!authReady ? (
@@ -277,13 +323,17 @@ export default function Home() {
                 {error}
               </div>
             )}
+
+            {saveNotice && !analyzing && (
+              <div className="w-full max-w-lg mt-6 p-4 bg-bronze/5 border border-bronze/25 rounded-xl text-bronze text-center text-sm">
+                {saveNotice}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       <UploadModal onUpload={handleUpload} />
-      <AuthModal />
-      <SettingsModal />
 
       <footer className="relative z-10 py-10 border-t border-line mt-auto">
         <div className="max-w-6xl mx-auto px-5 md:px-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">

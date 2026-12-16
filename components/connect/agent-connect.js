@@ -19,6 +19,7 @@ import {
 } from "@/lib/permissions";
 import { buildMcpConfigs } from "@/lib/mcp-config";
 import { buildUserContext } from "@/lib/user-context";
+import { syncNow } from "@/lib/sync-client";
 import { ELITE_COACH_SKILL } from "@/lib/elite-coach-skill";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, where, doc, setDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
@@ -125,6 +126,7 @@ export default function AgentConnect() {
     const next = generateToken(perms, userContext);
     setToken(next);
     writeToken(next);
+    syncNow(next, userContext);
     if (user) {
       setDoc(
         doc(db, `users/${user.uid}/settings`, "connection"),
