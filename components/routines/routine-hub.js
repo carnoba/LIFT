@@ -35,7 +35,7 @@ const normalize = (r) => ({
   tasks: sanitizeList(r.tasks, 10, 120),
   startDate: toMillis(r.startDate),
   relapseLog: Array.isArray(r.relapseLog) ? r.relapseLog.map(toMillis) : [],
-  completions: Array.isArray(r.completions) ? r.completions : [],
+  completedDates: Array.isArray(r.completedDates) ? r.completedDates : [],
   status: r.status || "Active",
 });
 
@@ -46,7 +46,7 @@ const strip = (r) => ({
   tasks: r.tasks || [],
   startDate: toMillis(r.startDate),
   relapseLog: (r.relapseLog || []).map(toMillis),
-  completions: r.completions || [],
+  completedDates: r.completedDates || [],
   status: r.status || "Active",
 });
 

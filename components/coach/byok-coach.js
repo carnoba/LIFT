@@ -91,6 +91,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
   const [showChats, setShowChats] = useState(false);
   const bottomRef = useRef(null);
   const migratedRef = useRef(false);
+  const deletedChatIdsRef = useRef(new Set());
 
   useEffect(() => {
     setMounted(true);
@@ -158,7 +159,10 @@ export default function ByokCoach({ open, onClose, result = null }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeId, loading]);
 
-  const allThreads = useMemo(() => mergeThreads(cloudThreads, threads), [cloudThreads, threads]);
+  const allThreads = useMemo(
+    () => mergeThreads(cloudThreads, threads).filter((t) => !deletedChatIdsRef.current.has(t.id)),
+    [cloudThreads, threads]
+  );
   const active = useMemo(() => allThreads.find((t) => t.id === activeId) || null, [allThreads, activeId]);
   const messages = active?.messages || [];
 
@@ -234,11 +238,17 @@ export default function ByokCoach({ open, onClose, result = null }) {
   };
 
   const deleteThread = async (id) => {
-    setThreads((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      writeLocal(CHAT_KEY, next);
-      return next;
-    });
+    // Block any in-flight snapshot or save from resurrecting this chat.
+    deletedChatIdsRef.current.add(id);
+    const next = readLocal(CHAT_KEY, []).filter((t) => t.id !== id);
+    writeLocal(CHAT_KEY, next);
+    setThreads(next);
+    setCloudThreads((prev) => prev.filter((t) => t.id !== id));
+    if (activeId === id) {
+      setActiveId(null);
+      setApplied({});
+      setError(null);
+    }
     if (user) {
       try {
         await deleteDoc(doc(db, `users/${user.uid}/coachChats`, id));
@@ -246,7 +256,6 @@ export default function ByokCoach({ open, onClose, result = null }) {
         console.warn("Chat delete skipped:", e?.code || e?.message);
       }
     }
-    if (activeId === id) setActiveId(null);
   };
 
   const send = async (override) => {
@@ -328,7 +337,7 @@ export default function ByokCoach({ open, onClose, result = null }) {
       duration: Number(routine.duration) || 7,
       tasks: sanitizeList(routine.tasks, 10, 120),
       relapseLog: [],
-      completions: [],
+      completedDates: [],
       status: "Active",
     };
 
@@ -432,7 +441,11 @@ export default function ByokCoach({ open, onClose, result = null }) {
                     </span>
                   </button>
                   <button
-                    onClick={() => deleteThread(t.id)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      deleteThread(t.id);
+                    }}
                     aria-label={`Delete chat ${t.title || "Untitled"}`}
                     className="w-8 h-8 rounded-full border border-line flex items-center justify-center text-ink-soft hover:text-crimson hover:border-crimson/30 transition-colors shrink-0"
                   >

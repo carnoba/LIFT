@@ -2,13 +2,43 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, RotateCcw, Users, TrendingUp } from "lucide-react";
+import { Check, RotateCcw, Users, TrendingUp, CalendarDays } from "lucide-react";
 import { useSessionStore } from "@/lib/store";
-import { readLocal, writeLocal } from "@/lib/local-store";
+import { readLocal, writeLocal, todayKey } from "@/lib/local-store";
 import { db } from "@/lib/firebase";
 import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { COMMUNITY_COL, seedChallenges, cycleWindow, daysLeft, readLocalChallenges, readParticipantDeltas, joinChallenge, SEED_CATALOG } from "@/lib/community-challenges";
+import {
+  COMMUNITY_COL,
+  allCatalogForNow,
+  cohortIndexForDate,
+  cycleWindow,
+  daysLeft,
+  normalizeDates,
+  readLocalChallenges,
+  readParticipantDeltas,
+  joinChallenge,
+  SEED_CATALOG,
+} from "@/lib/community-challenges";
 import { deepClean } from "@/lib/deep-clean";
+
+const normalizeProgress = (raw) => {
+  const out = {};
+  for (const [id, p] of Object.entries(raw || {})) {
+    if (!p) continue;
+    let dates = p.completedDates;
+    if ((!dates || !dates.length) && Array.isArray(p.days) && p.days.length) {
+      // Legacy day numbers -> assume consecutive days ending yesterday.
+      dates = p.days.map((_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (p.days.length - i));
+        return todayKey(d);
+      });
+    }
+    out[id] = { ...p, completedDates: normalizeDates(dates) };
+    delete out[id].days;
+  }
+  return out;
+};
 
 export default function CommunityChallenges() {
   const { user } = useSessionStore();
@@ -18,6 +48,8 @@ export default function CommunityChallenges() {
   const [progress, setProgress] = useState({});
   const [loading, setLoading] = useState(true);
   const [locked, setLocked] = useState({});
+  const [view, setView] = useState("active");
+  const today = todayKey();
 
   // Live Firestore catalog + local fallback.
   useEffect(() => {
@@ -33,7 +65,7 @@ export default function CommunityChallenges() {
         setRemote(list);
         setLoading(false);
         if (list.length === 0 && user) {
-          // Seed the featured catalog for the current cycle (rule-compliant create).
+          // Seed the full curated catalog once (rule-compliant creates).
           SEED_CATALOG.forEach((seed) => {
             const seedDoc = {
               seedId: seed.seedId,
@@ -77,12 +109,12 @@ export default function CommunityChallenges() {
       if (user) {
         try {
           const snap = await getDoc(doc(db, `users/${user.uid}/challenges`, "sprints"));
-          if (mounted && snap.exists()) setProgress(snap.data().progress || {});
+          if (mounted && snap.exists()) setProgress(normalizeProgress(snap.data().progress || {}));
         } catch (e) {
           console.warn("Challenge state load:", e?.code || e?.message);
         }
       } else {
-        setProgress(readLocal("sprints", {}));
+        setProgress(normalizeProgress(readLocal("sprints", {})));
       }
     })();
     return () => { mounted = false; };
@@ -99,8 +131,15 @@ export default function CommunityChallenges() {
   const challenges = useMemo(() => {
     const map = new Map();
     // Remote docs replace their local seed twin (keyed by seedId).
-    for (const c of seedChallenges()) map.set(`seed:${c.seedId}`, c);
-    for (const c of remote) map.set(c.seedId ? `seed:${c.seedId}` : c.id, { ...c, ...cycleWindow(c.cycle || "14-day") });
+    for (const c of allCatalogForNow()) map.set(`seed:${c.seedId}`, c);
+    for (const c of remote) {
+      const idx = c.seedId ? SEED_CATALOG.findIndex((s) => s.seedId === c.seedId) : -1;
+      map.set(c.seedId ? `seed:${c.seedId}` : c.id, {
+        ...c,
+        cohortIndex: idx >= 0 ? idx % 4 : c.cohortIndex,
+        ...cycleWindow(c.cycle || "14-day"),
+      });
+    }
     for (const c of local) {
       const key = c.seedId ? `seed:${c.seedId}` : c.id;
       if (!map.has(key)) map.set(key, { ...c, ...cycleWindow(c.cycle || "14-day") });
@@ -110,6 +149,14 @@ export default function CommunityChallenges() {
       .sort((a, b) => b.activeCount - a.activeCount);
   }, [remote, local, deltas]);
 
+  const cohort = cohortIndexForDate();
+  const visible = challenges.filter((c) => {
+    const joined = !!progress[c.id]?.joined;
+    const inCohort = c.seedId ? c.cohortIndex === cohort : true;
+    if (view === "joined") return joined;
+    return inCohort || joined;
+  });
+
   const join = async (c) => {
     if (locked[c.id]) return;
     setLocked((l) => ({ ...l, [c.id]: true }));
@@ -117,7 +164,7 @@ export default function CommunityChallenges() {
     const joined = !!progress[c.id]?.joined;
     const next = { ...progress };
     if (joined) delete next[c.id];
-    else next[c.id] = { joined: true, days: progress[c.id]?.days || [], joinedAt: Date.now() };
+    else next[c.id] = { joined: true, completedDates: normalizeDates(progress[c.id]?.completedDates), joinedAt: Date.now() };
     setProgress(next);
     persistProgress(next);
     const updated = await joinChallenge(c, joined ? -1 : 1);
@@ -126,8 +173,11 @@ export default function CommunityChallenges() {
 
   const checkIn = (c) => {
     const p = progress[c.id];
-    if (!p?.joined || p.days.length >= c.days) return;
-    const next = { ...progress, [c.id]: { ...p, days: [...p.days, p.days.length + 1], lastCheckIn: Date.now() } };
+    if (!p?.joined) return;
+    const dates = normalizeDates(p.completedDates);
+    // Hard daily lock: one calendar day per date.
+    if (dates.includes(today) || dates.length >= c.days) return;
+    const next = { ...progress, [c.id]: { ...p, completedDates: normalizeDates([...dates, today]), lastCheckIn: Date.now() } };
     setProgress(next);
     persistProgress(next);
   };
@@ -144,11 +194,11 @@ export default function CommunityChallenges() {
 
   return (
     <div className="w-full">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-6 mb-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-line pb-6 mb-6">
         <div>
           <p className="font-mono text-sm uppercase tracking-[0.08em] text-bronze mb-3">Community challenges</p>
           <h2 className="font-display text-3xl md:text-4xl text-ink tracking-[-0.02em]">Sprints with a finish line.</h2>
-          <p className="text-ink-soft text-base mt-2 max-w-xl">Rotating community cycles. No points, no badges - just check-ins and a record.</p>
+          <p className="text-ink-soft text-base mt-2 max-w-xl">24 curated challenges rotating weekly. No points, no badges - just check-ins and a record.</p>
         </div>
         <div className="flex items-center gap-4 font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">
           <span className="inline-flex items-center gap-1.5"><TrendingUp className="w-3.5 h-3.5 text-bronze" /> Trending</span>
@@ -156,17 +206,40 @@ export default function CommunityChallenges() {
         </div>
       </div>
 
+      <div className="flex items-center gap-2 mb-6">
+        <button
+          onClick={() => setView("active")}
+          aria-pressed={view === "active"}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-mono text-sm uppercase tracking-[0.06em] border transition-colors ${view === "active" ? "bg-forest text-white border-forest" : "bg-card text-ink-soft border-line hover:border-line-strong"}`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" /> This week · {cohort + 1}/4
+        </button>
+        <button
+          onClick={() => setView("joined")}
+          aria-pressed={view === "joined"}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-mono text-sm uppercase tracking-[0.06em] border transition-colors ${view === "joined" ? "bg-forest text-white border-forest" : "bg-card text-ink-soft border-line hover:border-line-strong"}`}
+        >
+          Joined · {joinedCount}
+        </button>
+      </div>
+
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {[1, 2].map((i) => <div key={i} className="h-72 rounded-2xl border border-line bg-card animate-pulse" />)}
         </div>
+      ) : visible.length === 0 ? (
+        <div className="border border-line rounded-2xl p-10 bg-card text-sm text-ink-soft">
+          {view === "joined" ? "You have not joined a sprint yet. Browse this week's challenges and join one." : "No challenges in this cycle yet."}
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {challenges.map((c, idx) => {
+          {visible.map((c, idx) => {
             const p = progress[c.id];
             const joined = !!p?.joined;
-            const done = p?.days?.length || 0;
+            const dates = normalizeDates(p?.completedDates);
+            const done = dates.length;
             const complete = done >= c.days;
+            const doneToday = dates.includes(today);
             const nextDay = Math.min(done + 1, c.days);
             const todayTask = (c.tasks || [])[(nextDay - 1) % Math.max(1, (c.tasks || []).length)] || "Daily check-in";
             const pct = Math.round((done / c.days) * 100);
@@ -226,6 +299,10 @@ export default function CommunityChallenges() {
                   ) : complete ? (
                     <button onClick={() => reset(c)} className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-full border border-forest/30 text-forest font-mono text-sm uppercase tracking-[0.06em] hover:bg-forest/5 transition-colors">
                       <Check className="w-4 h-4" /> Completed · start again
+                    </button>
+                  ) : doneToday ? (
+                    <button disabled className="flex-1 py-3 rounded-full bg-forest/10 text-forest font-mono text-sm uppercase tracking-[0.06em] cursor-default">
+                      ✓ Done Today · Next day unlocks tomorrow
                     </button>
                   ) : (
                     <button onClick={() => checkIn(c)} className="flex-1 py-3 rounded-full bg-forest text-white font-mono text-sm uppercase tracking-[0.06em] hover:bg-[#254D38] transition-colors">

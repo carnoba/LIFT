@@ -87,7 +87,7 @@ export default function SettingsModal() {
   const resetData = () => {
     writeLocal("sprints", {});
     const habits = readLocal("habits", []);
-    writeLocal("habits", habits.map((h) => ({ ...h, completions: [] })));
+    writeLocal("habits", habits.map((h) => ({ ...h, completedDates: [] })));
     setConfirmReset(false);
     setSettingsModalOpen(false);
   };

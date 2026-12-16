@@ -67,7 +67,7 @@ export default function LiveMonitor({ compact = false }) {
       </div>
       <div className={compact ? "space-y-2" : "grid grid-cols-1 md:grid-cols-3 gap-3"}>
         {routines.map((r) => {
-          const done = (r.completions || []).includes(today);
+          const done = (r.completedDates || []).includes(today);
           const seconds = timerSecondsToday(r);
           return (
             <div key={r.id || r.habitName} className="border border-line rounded-xl p-4 bg-canvas">
