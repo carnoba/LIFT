@@ -45,3 +45,7 @@ next-env.d.ts
 
 # local MCP sync store
 .l1ft-sync-store.json
+
+# keep the placeholder file tracked
+!.env.example
+coverage/

@@ -1,86 +1,87 @@
 # L1FT Remastered
 
-**L1FT** is an open-source, privacy-first facial and posture geometry analysis tool. MediaPipe landmarks are computed locally in your browser, then exported as clean JSON or markdown to the AI agent you already use - ChatGPT, Claude, DeepSeek, OpenCode, Cursor or your own tooling.
+**On-device facial & posture geometry analysis - with an open bridge to your own AI coach.**
 
-No subscriptions. No paywalls. No built-in chatbot.
+![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white)
+![MediaPipe](https://img.shields.io/badge/MediaPipe-on--device-0097A7)
+![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=111)
+![License: MIT](https://img.shields.io/badge/License-MIT-1B3B2B)
+
+**Live demo:** https://l1ft-remastered.vercel.app
+
+L1FT reads facial and posture geometry locally in your browser with MediaPipe, turns it into an honest biometric report, and hands clean JSON to the AI agent you already use. No image uploads, no subscription, no lock-in.
 
 ## Features
 
-- **On-device analysis**: Google `@mediapipe/tasks-vision` runs in the browser. Images are not sent to L1FT for processing.
-- **Measured geometry**: symmetry, facial thirds, proportions, jawline, eye spacing and posture angles.
-- **Agent Connect**: one-click deep links, copyable context markdown, optional BYOK keys stored only in `localStorage`, and a personal `/api/context` JSON endpoint for coding agents.
-- **Routines**: build multi-day routines (tasks, focus, duration), check in daily, export/import as JSON and share via link.
-- **Community Challenges**: practical sprints such as posture alignment, nasal breathing and desk ergonomics - progress and streaks, no XP.
-- **Gallery**: saved scans in your own Firebase account or in this browser, with filters and deletion.
-- **Optional accounts**: Firebase Authentication (Google and Email/Password). Guests can use every feature locally.
+- **Local MediaPipe analysis** - 478 landmarks on-device: calibrated bilateral symmetry (roll-normalized), facial thirds, canthal tilt, jaw/cheekbone and gonial ratios, midface and eye spacing, head alignment.
+- **Pixel-level skin audit** - redness clusters, T-zone congestion/whiteheads and under-eye shadow measured from actual image pixels against your own skin baseline.
+- **Hairline proportion** - visible-forehead estimate with hair-coverage detection and receding-hairline flagging.
+- **Calibrated overall index** - weighted across every dimension and mapped to a fair human distribution.
+- **BYOK AI Coach** - bring your own OpenRouter, OpenAI, Anthropic or DeepSeek key (stored only in your browser), with the Elite Coach Skill, saved multi-chat threads and one-click routine application.
+- **24-challenge community catalog** - rotating weekly cohorts across posture, skin, breathing, mobility, jaw, eyes and recovery.
+- **Date-locked routines** - one check-in per calendar day, 28-day progress, per-task countdown timers, streaks and a live monitor.
+- **Gallery with 24h Trash** - scans stored in IndexedDB, soft delete with restore or permanent delete.
+- **Real-time sync** - Firestore listeners and IndexedDB caching for multi-device, multi-window updates.
+- **MCP server** - `POST /api/mcp` exposes scan, routine and coaching context to Claude, OpenCode, Cursor, Windsurf and any MCP client with granular user permissions.
 
-## Routes
+## How it works
 
-| Route | Purpose |
-|---|---|
-| `/` | Product overview, interactive analysis previews, privacy and FAQ |
-| `/routines` | My Routines and Community Challenges (`/habits`, `/challenges` redirect here) |
-| `/connect` | Agent Connect, BYOK and context endpoint (`/coach` redirects here) |
-| `/api/analyze` | Optional AI enrichment for a scan |
-| `/api/context` | Stateless personal JSON context for agents (GET/POST) |
+1. **Local capture** - camera or photo, decoded and normalized in the browser.
+2. **On-device geometry** - MediaPipe landmarks become ratios, angles and a pixel skin audit.
+3. **Your AI, connected** - export markdown or JSON, or let an agent pull live context from `/api/context` / `/api/mcp`.
 
-## Technology Stack
+## Architecture & security
 
-- **Framework**: Next.js 15 (App Router)
-- **UI**: React 19, Tailwind CSS, Framer Motion, Lucide
-- **Vision**: `@mediapipe/tasks-vision`
-- **Auth & data**: Firebase (Firestore & Authentication)
-- **State**: Zustand
-- **Charts**: Recharts
+- **Privacy first:** images never leave the device for analysis. Saved scans live in your own Firebase account or IndexedDB.
+- **Data isolation:** Firestore data is scoped to `users/{uid}/**`; public community docs are read-only to visitors with tightly constrained writes.
+- **BYOK isolation:** provider keys stay in `localStorage` and are sent directly to the provider; signing out clears them.
+- **Hardened API:** CSP and strict security headers, payload caps (100 KB), sliding-window rate limits, constant-time bearer comparison, HTML/control-character sanitization.
+- **Sync keys:** bearer tokens only (never URLs), carrying just the permission slices the user enables.
 
-## Privacy
+See [SECURITY.md](SECURITY.md) for the full model and responsible disclosure.
 
-- Landmark detection and geometry run locally with WASM models.
-- API keys saved through BYOK never leave `localStorage` and are never sent to L1FT.
-- `/api/context` is stateless: it encodes/decodes context in the request and stores nothing.
-- Saved scans live in your own Firebase account (signed in) or `localStorage` (guest), and can be deleted from the Gallery.
-- Firebase configuration is loaded from `.env.local`, which is git-ignored.
+## Quick start
 
-## Getting Started
+```bash
+git clone https://github.com/carnoba/L1FT-Rmastered.git
+cd L1FT-Rmastered
+npm install
+cp .env.example .env.local   # add Firebase keys
+npm run dev
+```
 
-1. **Clone and install**
-   ```bash
-   git clone https://github.com/carnoba/L1FT-Rmastered.git
-   cd L1FT-Rmastered
-   npm install
-   ```
+Open http://localhost:3000.
 
-2. **Environment**
-   Create `.env.local` with your Firebase configuration (and optionally `GEMINI_API_KEY` for AI enrichment):
-   ```env
-   NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
-   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
-   NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-   NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
-   NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-   NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
-   GEMINI_API_KEY=optional
-   ```
-   Never commit `.env.local` or real keys.
+Optional offline vision assets (WASM + face model, git-ignored):
 
-3. **Run**
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000).
+```bash
+npm run vision:assets
+```
+
+### Firebase / Firestore
+
+Create a Firebase project, enable Google and Email/Password auth, add `localhost` and your deployment domain to Authorized domains, and create a Firestore database. The access model is documented in [`firestore.rules.example`](firestore.rules.example) - review and adapt it before deploying your own rules.
+
+## Agent / MCP integration
+
+- `POST /api/mcp` - JSON-RPC 2.0 tools (`get_latest_scan`, `get_full_track_record`, `get_routines`, `log_routine_progress`, `create_routine`), the `elite-coach-skill` prompt and resources.
+- `GET /api/context` - permitted JSON context with `Authorization: Bearer <sync key>`.
+- Generate a sync key and per-client configs in **Connect** inside the app.
 
 ## Scripts
 
 - `npm run dev` - development server
-- `npm run build` - production build
+- `npm run build` - production build (fetches vision assets first)
 - `npm run start` - production server
 - `npm run lint` - ESLint
+- `npm run vision:assets` - copy MediaPipe WASM and download the face model into git-ignored `public/`
 
-## Design
+## Contributing
 
-Warm Architectural Daylight: `#F6F4EF` canvas, white cards, `#141413` ink, hairline `#D8D2C7` borders, forest `#1B3B2B` and bronze `#8C5A2B` accents. Editorial serif display, DM Sans body, DM Mono for metrics.
+Issues and pull requests are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md). For vulnerabilities, use the Security tab, not a public issue.
 
 ## License
 
-Open source. See the repository for license details.
+[MIT](LICENSE) © 2026 Syed Muhammad Haris / carnoba

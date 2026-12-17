@@ -31,7 +31,6 @@ export default function AuthListener() {
         const scans = await idbGetScans(user.uid);
         const routines = readLocal("habits", []);
         const res = await migrateToCloud(user.uid, { scans, routines });
-        if (!cancelled && (res.scansAdded || res.routinesAdded)) console.log("Cloud migration:", res);
       } catch (e) {
         console.warn("Auto migration skipped:", e?.code || e?.message);
       }
