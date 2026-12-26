@@ -14,7 +14,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%2B%20Firestore-FFCA28?logo=firebase&logoColor=111)
 ![License: MIT](https://img.shields.io/badge/License-MIT-1B3B2B)
 
-**Live demo:** https://l1ft-remastered.vercel.app
+**Live demo:** [https://l1ft.vercel.app](https://l1ft.vercel.app/)
 
 L1FT reads facial and posture geometry locally in your browser with MediaPipe, turns it into an honest biometric report, and hands clean JSON to the AI agent you already use. No image uploads, no subscription, no lock-in.
 
