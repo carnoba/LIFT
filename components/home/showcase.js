@@ -54,7 +54,7 @@ function Showcase() {
         >
           <div className="relative aspect-[4/5] rounded-xl overflow-hidden bg-[#EDEAE3]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/showcase/portrait.jpg" alt="Sample portrait with landmark map" className="absolute inset-0 w-full h-full object-cover" />
+            <img src="/images/sample-face.jpg" alt="Sample biometric face scan - 478 landmarks" className="absolute inset-0 w-full h-full object-cover" />
             <svg viewBox="0 0 1 1" preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
               {MESH_CONTOURS.map((contour, i) => (
                 <polyline
@@ -82,7 +82,7 @@ function Showcase() {
             ))}
           </div>
           <figcaption className="px-3 py-3 flex items-center justify-between">
-            <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">Sample scan</span>
+            <span className="font-mono text-sm uppercase tracking-[0.06em] text-ink-soft">SAMPLE SCAN</span>
             <span className="font-mono text-sm text-bronze">01</span>
           </figcaption>
         </motion.figure>
