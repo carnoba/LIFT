@@ -1,4 +1,9 @@
-# L1FT Remastered
+# L1FT 
+
+
+<img width="2688" height="1512" alt="Lift_Image (1)" src="https://github.com/user-attachments/assets/0737c269-d5b2-40fc-ad61-3eb6753f3e1f" />
+
+
 
 **On-device facial & posture geometry analysis - with an open bridge to your own AI coach.**
 
