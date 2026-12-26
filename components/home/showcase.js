@@ -7,8 +7,8 @@ import { SAMPLE_LANDMARKS, MESH_CONTOURS } from "./sample-landmarks";
 
 const CALL_OUTS = [
   { label: "Symmetry", value: "94.2%", style: "top-[14%] left-[3%]" },
-  { label: "Canthal Tilt", value: "+4.1\u00B0", style: "top-[34%] right-[2%]" },
-  { label: "Cervical Alignment", value: "176\u00B0", style: "bottom-[16%] left-[3%]" },
+  { label: "Canthal Tilt", value: "+4.1\u00B0", style: "top-[30%] right-[1%]" },
+  { label: "Cervical Alignment", value: "176\u00B0", style: "bottom-[10%] left-[3%]" },
 ];
 
 const REPORT_ROWS = [
@@ -75,17 +75,15 @@ function Showcase() {
                     key={i}
                     points={contour.map((idx) => SAMPLE_LANDMARKS[idx].join(",")).join(" ")}
                     fill="none"
-                    stroke="#C6A87C"
-                    strokeWidth="0.0014"
-                    opacity="0.72"
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth="0.0011"
                   />
-                ))}
-                {SAMPLE_LANDMARKS.filter((_, i) => i % 4 === 0).map(([x, y], i) => (
-                  <circle key={i} cx={x} cy={y} r="0.002" fill="#1B3B2B" opacity="0.5" />
                 ))}
                 <line
                   x1={SAMPLE_LANDMARKS[168][0]} y1="0.04" x2={SAMPLE_LANDMARKS[168][0]} y2="0.96"
-                  stroke="#8C5A2B" strokeWidth="0.0009" strokeDasharray="0.006 0.006" opacity="0.55"
+                  stroke="rgba(255,255,255,0.35)"
+                  strokeWidth="0.0008"
+                  strokeDasharray="0.006 0.006"
                 />
               </svg>
               {CALL_OUTS.map((c) => (
@@ -154,7 +152,7 @@ function Showcase() {
           <div className="flex items-center justify-between border-b border-white/15 pb-4 mb-4">
             <div>
               <p className="font-mono text-sm uppercase tracking-[0.06em] text-white/60">Agent connected</p>
-              <p className="font-display text-xl mt-1">Claude A? OpenCode</p>
+              <p className="font-display text-xl mt-1">Claude {"\u00B7"} OpenCode</p>
             </div>
             <span className="inline-flex items-center gap-2 font-mono text-sm text-white/70">
               <span className="w-2 h-2 rounded-full bg-[#7FB08A]" /> Live
@@ -172,9 +170,9 @@ function Showcase() {
 
           <div className="mt-4 border-t border-white/15 pt-4">
             <p className="font-mono text-sm text-white/50 mb-1">Track record synced</p>
-            <p className="font-mono text-sm text-white/85 tabular">12 scans A? 4 routines A? MCP</p>
+            <p className="font-mono text-sm text-white/85 tabular">12 scans {"\u00B7"} 4 routines {"\u00B7"} MCP</p>
             <code className="block mt-3 bg-black/20 rounded-lg px-3 py-2 font-mono text-sm text-white/70 break-all">
-              /api/mcp A? Bearer l1ft_???
+              /api/mcp {"\u00B7"} Bearer l1ft_...
             </code>
           </div>
 
